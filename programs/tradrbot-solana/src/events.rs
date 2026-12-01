@@ -1,0 +1,136 @@
+use anchor_lang::prelude::*;
+
+#[event]
+pub struct Deposited {
+    pub user: Pubkey,
+    pub amount: u64,
+    pub activation_fee: u64,
+}
+
+#[event]
+pub struct Withdrawn {
+    pub user: Pubkey,
+    pub to: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct PositionOpened {
+    pub position_id: u64,
+    pub user: Pubkey,
+    pub market: u32,
+    pub is_long: bool,
+    pub margin: u64,
+    pub leverage: u16,
+    pub entry_price: u128,
+    pub agent: bool,
+}
+
+#[event]
+pub struct PositionClosed {
+    pub position_id: u64,
+    pub user: Pubkey,
+    pub exit_price: u128,
+    pub payout: u64,
+    pub loss: u64,
+    pub fee: u64,
+}
+
+#[event]
+pub struct PositionLiquidated {
+    pub position_id: u64,
+    pub user: Pubkey,
+    pub price: u128,
+    pub margin: u64,
+    pub fee: u64,
+}
+
+#[event]
+pub struct HoldFeeCharged {
+    pub position_id: u64,
+    pub amount: u64,
+}
+
+#[event]
+pub struct PayoutQueued {
+    pub index: u64,
+    pub user: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct DevFeeQueued {
+    pub position_id: u64,
+    pub amount: u64,
+}
+
+#[event]
+pub struct QueuePaid {
+    pub index: u64,
+    pub user: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct PoolFunded {
+    pub from: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct FeesClaimed {
+    pub to: Pubkey,
+    pub amount: u64,
+    pub dev: bool,
+    pub lp_excess: u64,
+}
+
+#[event]
+pub struct SessionRegistered {
+    pub user: Pubkey,
+    pub key: Pubkey,
+    pub expiry: i64,
+}
+
+#[event]
+pub struct SessionRevoked {
+    pub user: Pubkey,
+    pub key: Pubkey,
+}
+
+#[event]
+pub struct AllSessionsRevoked {
+    pub user: Pubkey,
+    pub epoch: u64,
+}
+
+#[event]
+pub struct AgentKeySet {
+    pub user: Pubkey,
+    pub key: Pubkey,
+    pub is_agent: bool,
+}
+
+#[event]
+pub struct MarketListed {
+    pub market: u32,
+}
+
+#[event]
+pub struct MarketUpdated {
+    pub market: u32,
+}
+
+#[event]
+pub struct MarketRetired {
+    pub market: u32,
+    pub frozen_price: u128,
+}
+
+#[event]
+pub struct ConfigUpdated {}
+
+#[event]
+pub struct Heartbeat {
+    pub timestamp: i64,
+}
