@@ -1,7 +1,8 @@
-/** One package, one service per process: SERVICE=prices | relayer | keepers | indexer, plus the one-off setups. */
+/** One package, one service per process: SERVICE=fair-oracle | prices | relayer | keepers | indexer, plus the one-off setups. */
 import { safeError } from "./shared/process.js";
 
 const services: Record<string, () => Promise<void>> = {
+  "fair-oracle": async () => (await import("./fair-oracle/server.js")).startFairOracle(),
   prices: async () => (await import("./prices/server.js")).startPrices(),
   relayer: async () => (await import("./relayer/server.js")).startRelayer(),
   keepers: async () => (await import("./keepers/server.js")).startKeepers(),

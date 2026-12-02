@@ -5,7 +5,7 @@ export type PriceUpdate = {
   conf: bigint;
   expo: number;
   publishTime: number; // seconds
-  updateData: string[];
+  updateData: string[]; // Pyth: the VAA chunks; fair oracle: [the base64 ed25519 signature of this price]
 };
 
 /** Latest prices per feed in memory, with a few seconds of history (ticks for the chart). */

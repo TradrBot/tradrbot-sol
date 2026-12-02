@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "tsx --env-file-if-exists=.env src/main.ts",
+    "fair-oracle": "SERVICE=fair-oracle tsx --env-file-if-exists=.env src/main.ts",
     "prices": "SERVICE=prices tsx --env-file-if-exists=.env src/main.ts",
     "relayer": "SERVICE=relayer tsx --env-file-if-exists=.env src/main.ts",
     "keepers": "SERVICE=keepers tsx --env-file-if-exists=.env src/main.ts",

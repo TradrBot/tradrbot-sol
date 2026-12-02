@@ -7,6 +7,7 @@ import { safeError } from "../shared/process.js";
 import { PriceStore, type PriceUpdate } from "./store.js";
 
 type HermesEvent = {
+  signed?: "ed25519"; // the fair oracle: binary.data[i] is the signature of parsed[i]
   binary: { encoding: "base64"; data: string[] };
   parsed: { id: string; price: { price: string; conf: string; expo: number; publish_time: number } }[];
 };
@@ -122,8 +123,10 @@ export function handleEvent(event: HermesEvent, allowed: Set<string>, onUpdate: 
   if (!Array.isArray(event?.binary?.data) || !Array.isArray(event.parsed)) throw new Error("unexpected format");
   const updateData = event.binary.data;
   if (!updateData.every((d) => typeof d === "string" && /^[A-Za-z0-9+/]*={0,2}$/.test(d))) throw new Error("invalid binary");
+  const perFeed = event.signed === "ed25519";
+  if (perFeed && updateData.length !== event.parsed.length) throw new Error("one signature per feed expected");
   const now = Date.now() / 1000;
-  for (const feed of event.parsed) {
+  for (const [i, feed] of event.parsed.entries()) {
     const feedId = String(feed?.id ?? "").toLowerCase();
     const p = feed?.price;
     if (!allowed.has(feedId) || !p) continue;
@@ -132,7 +135,7 @@ export function handleEvent(event: HermesEvent, allowed: Set<string>, onUpdate: 
     if (price <= 0n) continue;
     if (!Number.isInteger(p.expo) || p.expo > 0 || p.expo < -18) continue;
     if (!Number.isInteger(p.publish_time) || p.publish_time <= 0 || p.publish_time > now + MAX_FUTURE_SECONDS) continue;
-    onUpdate({ feedId, price, conf: BigInt(p.conf), expo: p.expo, publishTime: p.publish_time, updateData });
+    onUpdate({ feedId, price, conf: BigInt(p.conf), expo: p.expo, publishTime: p.publish_time, updateData: perFeed ? [updateData[i]!] : updateData });
   }
 }
 

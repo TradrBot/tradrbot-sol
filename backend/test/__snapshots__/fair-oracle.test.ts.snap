@@ -1,0 +1,3 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`signed price message > matches the program's layout byte for byte 1`] = `"5452414452424f545f50524943455f5631e9c0b82d447114cf56281e75ae8f59ce3d06c08af0e3740c06b9ac1c4393f56ae62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b430060defb740500000046c32300000000f8ffffff00d2496b00000000"`;
