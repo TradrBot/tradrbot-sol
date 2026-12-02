@@ -58,7 +58,7 @@ Tampoco se probó con una wallet real.
 
 ## Para mañana (devnet)
 
-1. **Hacer backup de `target/deploy/tradrbot_solana-keypair.json`.** Es la dirección del programa. No está en git.
+1. **Hacer backup de `~/dev/tradrbot-solana/target/deploy/tradrbot_solana-keypair.json`** en un lugar seguro (no en iCloud). Es la dirección del programa y no está en git.
 2. Crear las wallets: admin/deployer, relayer, keeper y tesorería. Cargarles SOL de devnet; el deploy pide unos 5 SOL.
 3. Deploy del programa, después `clients/js/scripts/setup.ts` con un USDG de prueba (el faucet del relayer lo reparte).
 4. Levantar el backend (Postgres + los servicios) y el front apuntando a devnet.
