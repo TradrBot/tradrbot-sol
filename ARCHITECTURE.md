@@ -59,3 +59,19 @@ the pool's progress and the current tier.
 - **Relayer:** picks the price account for trades within `[signed_at, now]` and can delay closes; the escape hatch
   opens after `escape_delay` of silence. Same as the EVM version.
 - **Admin / upgrade authority:** only the program's upgrade authority can `initialize`; both go to a Squads multisig.
+
+## Identity and calls (off-chain, `backend/src/indexer/identity.ts`)
+
+Calls (KOLs / communities) bring people and get a revenue share, so the database tracks **people**, not wallets:
+
+- `app_user` — one person (Privy id and verified email once Privy is in).
+- `user_wallet` — every wallet of that person, Solana or EVM, with the proof that joined it: both wallets signing the
+  same `linkMessage`, an admin import, or Privy.
+- `call_partner` — each call: code (the link `?call=code`), share in bps, payout wallet.
+- `attribution` — which call brought the person. First touch, permanent: set once (before any trade) and never
+  overwritten. Robinhood users come in through the admin import with their original date.
+- `identity_log` — every change, including a call that lost a person in a merge.
+
+Moving chains (Robinhood → Solana, testnet → mainnet, wallet → email): the person links the new wallet to the old one
+with both signatures, the two users merge, and the **earlier** attribution keeps them. `GET /api/admin/calls` shows,
+per call, people, wallets per chain, Solana trades, volume and fees: the base for the revenue share (terms still to agree).
