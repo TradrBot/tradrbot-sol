@@ -9,8 +9,7 @@
 //!   `session_epoch`. A session key can open and close only; withdrawals need the wallet.
 //! - Prices: Pyth `PriceUpdateV2` accounts (push feeds or relayer-posted updates), checked for feed id, age,
 //!   confidence and `publish_time >= signed_at`.
-//! - No TRADR mint on losses and no staking contract yet: the stakers' half of fees (and LP above the cap) accrues
-//!   for `rewards_recipient`.
+//! - No TRADR mint on losses (token-side, out of scope). The points-rewards rounds live in this program.
 pub mod accounting;
 pub mod constants;
 pub mod error;
@@ -21,6 +20,7 @@ pub mod state;
 
 use accounting::*;
 use anchor_lang::prelude::*;
+use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token_interface::{self, Mint, TokenAccount, TokenInterface, TransferChecked};
 use constants::*;
 use error::ErrorCode;
@@ -36,7 +36,7 @@ pub struct InitParams {
     pub market_keeper: Pubkey,
     pub agent_registrar: Pubkey,
     pub dev_fee_recipient: Pubkey,
-    pub rewards_recipient: Pubkey,
+    pub distributor: Pubkey,
     pub fees: Fees,
     pub limits: Limits,
 }
@@ -48,7 +48,7 @@ pub enum Role {
     MarketKeeper,
     AgentRegistrar,
     DevFeeRecipient,
-    RewardsRecipient,
+    Distributor,
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug)]
@@ -85,14 +85,16 @@ pub mod tradrbot_solana {
         cfg.market_keeper = p.market_keeper;
         cfg.agent_registrar = p.agent_registrar;
         cfg.dev_fee_recipient = p.dev_fee_recipient;
-        cfg.rewards_recipient = p.rewards_recipient;
+        cfg.distributor = p.distributor;
+        cfg.round = 1;
+        cfg.round_start = Clock::get()?.unix_timestamp;
+        cfg.round_length = 7 * 86_400;
         cfg.collateral_mint = ctx.accounts.collateral_mint.key();
         cfg.vault = ctx.accounts.vault.key();
         cfg.fees = p.fees;
         cfg.limits = p.limits;
         cfg.last_executor_activity = Clock::get()?.unix_timestamp;
         cfg.bump = ctx.bumps.config;
-        cfg.vault_bump = ctx.bumps.vault;
         emit!(ConfigUpdated {});
         Ok(())
     }
@@ -120,7 +122,7 @@ pub mod tradrbot_solana {
             Role::MarketKeeper => cfg.market_keeper = account,
             Role::AgentRegistrar => cfg.agent_registrar = account,
             Role::DevFeeRecipient => cfg.dev_fee_recipient = account,
-            Role::RewardsRecipient => cfg.rewards_recipient = account,
+            Role::Distributor => cfg.distributor = account,
         }
         emit!(ConfigUpdated {});
         Ok(())
@@ -243,18 +245,13 @@ pub mod tradrbot_solana {
     /// Deposit from the user's token account. The first deposit pays the one-time activation fee.
     /// The relayer can be the fee payer (`payer`), so the user needs no SOL.
     pub fn deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
-        token_interface::transfer_checked(
-            CpiContext::new(
-                ctx.accounts.token_program.key(),
-                TransferChecked {
-                    from: ctx.accounts.user_token.to_account_info(),
-                    mint: ctx.accounts.collateral_mint.to_account_info(),
-                    to: ctx.accounts.vault.to_account_info(),
-                    authority: ctx.accounts.user.to_account_info(),
-                },
-            ),
+        let received = pull_into_vault(
+            &ctx.accounts.token_program,
+            &ctx.accounts.user_token,
+            &mut ctx.accounts.vault,
+            &ctx.accounts.collateral_mint,
+            &ctx.accounts.user,
             amount,
-            COLLATERAL_DECIMALS,
         )?;
         let cfg = &mut ctx.accounts.config;
         let u = &mut ctx.accounts.user_account;
@@ -268,9 +265,9 @@ pub mod tradrbot_solana {
             fee = cfg.limits.activation_fee;
             cfg.dev_fee_accrued = add(cfg.dev_fee_accrued, fee)?;
         }
-        require!(amount >= add(fee, cfg.limits.min_deposit)?, ErrorCode::BelowMinimum);
-        credit(cfg, u, amount - fee)?;
-        emit!(Deposited { user: u.owner, amount, activation_fee: fee });
+        require!(received >= add(fee, cfg.limits.min_deposit)?, ErrorCode::BelowMinimum);
+        credit(cfg, u, received - fee)?;
+        emit!(Deposited { user: u.owner, amount: received, activation_fee: fee });
         Ok(())
     }
 
@@ -517,18 +514,13 @@ pub mod tradrbot_solana {
     /// Adds collateral to the pool (recapitalising it). Routed to queued winners first.
     pub fn fund_pool(ctx: Context<FundPool>, amount: u64) -> Result<()> {
         require!(amount > 0, ErrorCode::BelowMinimum);
-        token_interface::transfer_checked(
-            CpiContext::new(
-                ctx.accounts.token_program.key(),
-                TransferChecked {
-                    from: ctx.accounts.funder_token.to_account_info(),
-                    mint: ctx.accounts.collateral_mint.to_account_info(),
-                    to: ctx.accounts.vault.to_account_info(),
-                    authority: ctx.accounts.funder.to_account_info(),
-                },
-            ),
+        let amount = pull_into_vault(
+            &ctx.accounts.token_program,
+            &ctx.accounts.funder_token,
+            &mut ctx.accounts.vault,
+            &ctx.accounts.collateral_mint,
+            &ctx.accounts.funder,
             amount,
-            COLLATERAL_DECIMALS,
         )?;
         let cfg = &mut ctx.accounts.config;
         if cfg.queue_empty() {
@@ -553,12 +545,21 @@ pub mod tradrbot_solana {
         Ok(())
     }
 
-    /// The stakers' half of the fees, plus tracked LP above `staker_reward_cap` when nobody is waiting in line.
-    pub fn claim_rewards(ctx: Context<ClaimFees>) -> Result<()> {
+    pub fn set_rewards_params(ctx: Context<AdminOnly>, share_bps: u16, round_length: u32) -> Result<()> {
+        require!(share_bps as u128 <= BPS && round_length >= 3_600, ErrorCode::InvalidConfig);
         let cfg = &mut ctx.accounts.config;
-        require_keys_eq!(ctx.accounts.recipient.key(), cfg.rewards_recipient, ErrorCode::NotFeeRecipient);
-        let fees = cfg.staker_fee_accrued;
-        cfg.staker_fee_accrued = 0;
+        cfg.rewards_share_bps = share_bps;
+        cfg.round_length = round_length;
+        emit!(ConfigUpdated {});
+        Ok(())
+    }
+
+    /// Moves the stakers' half of the fees, plus tracked LP above `staker_reward_cap` while nobody waits in line,
+    /// into the points pool (`rewards_share_bps`) and the team's bucket (the rest). Executor or distributor.
+    pub fn push_rewards(ctx: Context<RewardsOp>) -> Result<()> {
+        let cfg = &mut ctx.accounts.config;
+        let who = ctx.accounts.signer.key();
+        require!(who == cfg.executor || who == cfg.distributor, ErrorCode::NotFeeRecipient);
         let cap = cfg.limits.staker_reward_cap as i64;
         let mut excess = 0u64;
         if cfg.queue_empty() && cfg.tracked_lp > cap {
@@ -566,10 +567,64 @@ pub mod tradrbot_solana {
             cfg.lp_cash -= excess;
             cfg.tracked_lp -= excess as i64;
         }
-        let amount = add(fees, excess)?;
-        let bump = cfg.bump;
-        vault_transfer(&ctx.accounts.token_program, &ctx.accounts.vault, &ctx.accounts.collateral_mint, &ctx.accounts.to.to_account_info(), &ctx.accounts.config.to_account_info(), bump, amount)?;
-        emit!(FeesClaimed { to: ctx.accounts.to.key(), amount, dev: false, lp_excess: excess });
+        let total = add(std::mem::take(&mut cfg.staker_fee_accrued), excess)?;
+        let to_points = fee_of(total, cfg.rewards_share_bps);
+        cfg.rewards_pool = add(cfg.rewards_pool, to_points)?;
+        cfg.dev_fee_accrued = add(cfg.dev_fee_accrued, total - to_points)?;
+        emit!(RewardsPushed { total, to_points, lp_excess: excess });
+        Ok(())
+    }
+
+    /// Freezes the pool as this round's budget once its window [round_start, round_start + round_length) is over.
+    pub fn open_round(ctx: Context<RewardsOp>) -> Result<()> {
+        let cfg = &mut ctx.accounts.config;
+        require_keys_eq!(ctx.accounts.signer.key(), cfg.distributor, ErrorCode::NotFeeRecipient);
+        require!(!cfg.round_open, ErrorCode::RoundState);
+        require!(Clock::get()?.unix_timestamp >= cfg.round_start + cfg.round_length as i64, ErrorCode::RoundState);
+        cfg.round_budget = std::mem::take(&mut cfg.rewards_pool);
+        cfg.round_paid = 0;
+        cfg.round_open = true;
+        emit!(RoundOpened { round: cfg.round, window_start: cfg.round_start, window_end: cfg.round_start + cfg.round_length as i64, budget: cfg.round_budget });
+        Ok(())
+    }
+
+    /// Credits each wallet its share, at most once per round. Remaining accounts: the user accounts, in the order
+    /// of `amounts`.
+    pub fn pay_rewards<'info>(ctx: Context<'info, RewardsOp<'info>>, amounts: Vec<u64>) -> Result<()> {
+        let cfg = &mut ctx.accounts.config;
+        require_keys_eq!(ctx.accounts.signer.key(), cfg.distributor, ErrorCode::NotFeeRecipient);
+        require!(cfg.round_open, ErrorCode::RoundState);
+        require!(amounts.len() == ctx.remaining_accounts.len(), ErrorCode::BadQueueAccounts);
+        for (ai, &amount) in ctx.remaining_accounts.iter().zip(&amounts) {
+            let mut user: Account<UserAccount> = Account::try_from(ai)?;
+            require!(user.rewarded_round < cfg.round, ErrorCode::AlreadyPaid);
+            user.rewarded_round = cfg.round;
+            cfg.round_paid = add(cfg.round_paid, amount)?;
+            require!(cfg.round_paid <= cfg.round_budget, ErrorCode::OverBudget);
+            credit(cfg, &mut user, amount)?;
+            emit!(RewardPaid { round: cfg.round, user: user.owner, amount });
+            user.exit(ctx.program_id)?;
+        }
+        Ok(())
+    }
+
+    /// Returns what wasn't paid to the pool and starts the next window.
+    pub fn close_round(ctx: Context<RewardsOp>) -> Result<()> {
+        let cfg = &mut ctx.accounts.config;
+        require_keys_eq!(ctx.accounts.signer.key(), cfg.distributor, ErrorCode::NotFeeRecipient);
+        require!(cfg.round_open, ErrorCode::RoundState);
+        let left = cfg.round_budget - cfg.round_paid;
+        cfg.rewards_pool = add(cfg.rewards_pool, left)?;
+        emit!(RoundClosed { round: cfg.round, paid: cfg.round_paid, returned: left });
+        cfg.round_budget = 0;
+        cfg.round_paid = 0;
+        cfg.round_open = false;
+        cfg.round = add(cfg.round, 1)?;
+        let now = Clock::get()?.unix_timestamp;
+        cfg.round_start += cfg.round_length as i64;
+        if now >= cfg.round_start + cfg.round_length as i64 {
+            cfg.round_start = now; // fell behind: the next window starts now
+        }
         Ok(())
     }
 }
@@ -695,6 +750,30 @@ fn close_at(cfg: &mut Config, m: &mut Market, u: &mut UserAccount, pos: &Positio
     Ok(())
 }
 
+/// Moves `amount` from the signer's token account into the vault and returns what actually arrived: the
+/// collateral (USDG) is Token-2022 with a transfer-fee extension its issuer can turn on, so the books only ever
+/// credit the vault's real increase.
+fn pull_into_vault<'info>(
+    token_program: &Interface<'info, TokenInterface>,
+    from: &InterfaceAccount<'info, TokenAccount>,
+    vault: &mut InterfaceAccount<'info, TokenAccount>,
+    mint: &InterfaceAccount<'info, Mint>,
+    authority: &Signer<'info>,
+    amount: u64,
+) -> Result<u64> {
+    let before = vault.amount;
+    token_interface::transfer_checked(
+        CpiContext::new(
+            token_program.key(),
+            TransferChecked { from: from.to_account_info(), mint: mint.to_account_info(), to: vault.to_account_info(), authority: authority.to_account_info() },
+        ),
+        amount,
+        COLLATERAL_DECIMALS,
+    )?;
+    vault.reload()?;
+    sub(vault.amount, before)
+}
+
 fn vault_transfer<'info>(
     token_program: &Interface<'info, TokenInterface>,
     vault: &InterfaceAccount<'info, TokenAccount>,
@@ -728,12 +807,15 @@ pub struct Initialize<'info> {
     #[account(init, payer = admin, space = 8 + Config::INIT_SPACE, seeds = [SEED_CONFIG], bump)]
     pub config: Box<Account<'info, Config>>,
     pub collateral_mint: InterfaceAccount<'info, Mint>,
+    // The config's associated token account: the ATA program sizes it for the mint's Token-2022 extensions
+    // (USDG has transfer-fee and confidential-transfer extensions).
     #[account(
-        init, payer = admin, seeds = [SEED_VAULT], bump,
-        token::mint = collateral_mint, token::authority = config, token::token_program = token_program,
+        init, payer = admin,
+        associated_token::mint = collateral_mint, associated_token::authority = config, associated_token::token_program = token_program,
     )]
     pub vault: InterfaceAccount<'info, TokenAccount>,
     pub token_program: Interface<'info, TokenInterface>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
 }
 
@@ -980,6 +1062,13 @@ pub struct Liquidate<'info> {
     pub rent_payer: UncheckedAccount<'info>,
     /// CHECK: parsed and validated by `oracle::settlement_price`.
     pub price_update: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct RewardsOp<'info> {
+    pub signer: Signer<'info>,
+    #[account(mut, seeds = [SEED_CONFIG], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
 }
 
 #[derive(Accounts)]

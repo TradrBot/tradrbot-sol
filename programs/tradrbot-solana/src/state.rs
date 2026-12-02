@@ -61,7 +61,7 @@ pub struct Config {
     pub market_keeper: Pubkey,
     pub agent_registrar: Pubkey,
     pub dev_fee_recipient: Pubkey,
-    pub rewards_recipient: Pubkey, // receives the stakers' half (points rewards are paid off-chain for now)
+    pub distributor: Pubkey, // runs the weekly points-rewards rounds
     pub collateral_mint: Pubkey,
     pub vault: Pubkey,
     pub fees: Fees,
@@ -84,8 +84,19 @@ pub struct Config {
 
     pub next_position_id: u64,
     pub last_executor_activity: i64,
+
+    // Points rewards (port of TradrBotPointsRewards): the stakers' half of the fees, split `rewards_share_bps` to
+    // the points pool and the rest to the team. Each round freezes the pool as its budget; the distributor credits
+    // each wallet its share (computed off-chain from public closes), once per round.
+    pub rewards_share_bps: u16,
+    pub rewards_pool: u64,
+    pub round: u64,
+    pub round_start: i64,
+    pub round_length: u32,
+    pub round_open: bool,
+    pub round_budget: u64,
+    pub round_paid: u64,
     pub bump: u8,
-    pub vault_bump: u8,
 }
 
 impl Config {
@@ -119,6 +130,7 @@ pub struct UserAccount {
     pub queued: u64,
     pub activated: bool,
     pub session_epoch: u64, // bumping it kills every session key at once
+    pub rewarded_round: u64, // last points-rewards round that paid this wallet
     pub bump: u8,
 }
 

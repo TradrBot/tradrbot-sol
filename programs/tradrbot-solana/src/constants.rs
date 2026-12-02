@@ -12,7 +12,6 @@ pub const SESSION_MAX_DURATION: i64 = 7 * 24 * 60 * 60;
 pub const SECONDS_PER_DAY: u128 = 86_400;
 
 pub const SEED_CONFIG: &[u8] = b"config";
-pub const SEED_VAULT: &[u8] = b"vault";
 pub const SEED_MARKET: &[u8] = b"market";
 pub const SEED_USER: &[u8] = b"user";
 pub const SEED_POSITION: &[u8] = b"position";

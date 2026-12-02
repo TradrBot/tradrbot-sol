@@ -134,3 +134,32 @@ pub struct ConfigUpdated {}
 pub struct Heartbeat {
     pub timestamp: i64,
 }
+
+#[event]
+pub struct RewardsPushed {
+    pub total: u64,
+    pub to_points: u64,
+    pub lp_excess: u64,
+}
+
+#[event]
+pub struct RoundOpened {
+    pub round: u64,
+    pub window_start: i64,
+    pub window_end: i64,
+    pub budget: u64,
+}
+
+#[event]
+pub struct RewardPaid {
+    pub round: u64,
+    pub user: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct RoundClosed {
+    pub round: u64,
+    pub paid: u64,
+    pub returned: u64,
+}

@@ -62,6 +62,12 @@ pub enum ErrorCode {
     InvalidExpiry,
     #[msg("Queue accounts do not match")]
     BadQueueAccounts,
+    #[msg("Rewards round is not in the right state")]
+    RoundState,
+    #[msg("Already paid this round")]
+    AlreadyPaid,
+    #[msg("Over the round budget")]
+    OverBudget,
     #[msg("Math overflow")]
     MathOverflow,
 }

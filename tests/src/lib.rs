@@ -31,9 +31,11 @@ fn pda(seeds: &[&[u8]]) -> Pubkey {
 fn config_pda() -> Pubkey {
     pda(&[SEED_CONFIG])
 }
+const ATA_PROGRAM: Pubkey = Pubkey::from_str_const("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 fn vault_pda() -> Pubkey {
-    pda(&[SEED_VAULT])
+    Pubkey::find_program_address(&[config_pda().as_ref(), TOKEN_PROGRAM.as_ref(), MINT.with(|m| *m.borrow()).as_ref()], &ATA_PROGRAM).0
 }
+thread_local! { static MINT: std::cell::RefCell<Pubkey> = std::cell::RefCell::new(Pubkey::default()); }
 fn market_pda(id: u32) -> Pubkey {
     pda(&[SEED_MARKET, &id.to_le_bytes()])
 }
@@ -142,7 +144,7 @@ impl Env {
     /// vault >= every bucket the program owes (queued winners are an unbacked liability, by design).
     fn assert_solvent_books(&self) {
         let c = self.config();
-        let owed = c.total_balances + c.total_margin + c.lp_cash + c.side_bucket + c.staker_fee_accrued + c.dev_fee_accrued;
+        let owed = c.total_balances + c.total_margin + c.lp_cash + c.side_bucket + c.staker_fee_accrued + c.dev_fee_accrued + c.rewards_pool + c.round_budget - c.round_paid;
         assert!(self.token_balance(&vault_pda()) >= owed, "vault {} < books {}", self.token_balance(&vault_pda()), owed);
     }
 
@@ -318,6 +320,7 @@ fn setup() -> Env {
         svm.airdrop(&k.pubkey(), 100_000_000_000).unwrap();
     }
     let mint = CreateMint::new(&mut svm, &admin).decimals(6).send().unwrap();
+    MINT.with(|m| *m.borrow_mut() = mint);
     let mut env = Env { svm, admin, relayer, dev, mint, price: Pubkey::new_unique(), atas: Default::default() };
     env.set_price(60_000.0, T0);
 
@@ -327,7 +330,7 @@ fn setup() -> Env {
         market_keeper: env.admin.pubkey(),
         agent_registrar: env.admin.pubkey(),
         dev_fee_recipient: env.dev.pubkey(),
-        rewards_recipient: env.dev.pubkey(),
+        distributor: env.dev.pubkey(),
         fees: Fees { win_fee_bps: 200, loss_fee_bps: 200, liq_fee_bps: 200 },
         limits: Limits {
             deadband_divisor: 50_000,
@@ -349,6 +352,7 @@ fn setup() -> Env {
             collateral_mint: mint,
             vault: vault_pda(),
             token_program: TOKEN_PROGRAM,
+            associated_token_program: ATA_PROGRAM,
             system_program: SYSTEM_PROGRAM,
         }
         .to_account_metas(None),
@@ -571,5 +575,121 @@ fn unpaid_win_waits_in_line_and_gets_paid() {
     assert_eq!(c.total_queued, 0);
     assert_eq!(env.user(&winner.pubkey()).queued, 0);
     assert_eq!(env.user(&winner.pubkey()).balance, 100 * USD + queued);
+    env.assert_solvent_books();
+}
+
+// ---------------------------------------------------------------- more coverage
+
+fn admin_ix(env: &mut Env, data: Vec<u8>) {
+    let admin = env.admin.insecure_clone();
+    let i = Instruction { program_id: tradrbot_solana::ID, accounts: acc::AdminOnly { admin: admin.pubkey(), config: config_pda() }.to_account_metas(None), data };
+    env.send(&[i], &admin, &[]).unwrap();
+}
+
+fn rewards_ix(env: &mut Env, signer: &Keypair, data: Vec<u8>, users: &[Pubkey]) -> Result<(), String> {
+    let mut metas = acc::RewardsOp { signer: signer.pubkey(), config: config_pda() }.to_account_metas(None);
+    for u in users {
+        metas.push(meta(user_pda(u)));
+    }
+    let i = Instruction { program_id: tradrbot_solana::ID, accounts: metas, data };
+    let relayer = env.relayer.insecure_clone();
+    env.send(&[i], &relayer, &[signer])
+}
+
+#[test]
+fn agent_keys_pay_the_agent_fee_and_hold_fee_accrues() {
+    let mut env = setup();
+    env.fund_pool(1_000 * USD);
+    admin_ix(&mut env, ix::SetAgentFee { bps: 500 }.data());
+    admin_ix(&mut env, ix::SetHoldFee { bps_per_day: 100 }.data()); // 1% of margin per day
+    let alice = trader(&mut env, 101 * USD);
+    let agent = Keypair::new();
+    env.register_session(&alice, &agent.pubkey(), T0 + 6 * 86_400).unwrap();
+    // Only the registrar (admin here) marks it as an agent key.
+    let admin = env.admin.insecure_clone();
+    let i = Instruction {
+        program_id: tradrbot_solana::ID,
+        accounts: acc::SetAgentKey { signer: admin.pubkey(), config: config_pda(), session: session_pda(&alice.pubkey(), &agent.pubkey()) }.to_account_metas(None),
+        data: ix::SetAgentKey { is_agent: true }.data(),
+    };
+    env.send(&[i], &admin, &[]).unwrap();
+
+    let id = env.open(&alice.pubkey(), &agent, false, 100 * USD, 10).unwrap();
+    env.warp(86_400); // one day
+    env.set_price(60_600.0, env.now()); // +1% against the short: loss 10
+    let before = env.config();
+    env.close(id, &alice.pubkey(), &agent).unwrap();
+    let after = env.config();
+    // hold fee 1 (1% of 100) + 5% agent fee on the 10 loss = 0.5
+    assert_eq!(env.user(&alice.pubkey()).balance, 100 * USD - 1 * USD - 10 * USD);
+    let fees = (after.staker_fee_accrued + after.dev_fee_accrued) - (before.staker_fee_accrued + before.dev_fee_accrued);
+    assert_eq!(fees, USD + 500_000);
+    env.assert_solvent_books();
+}
+
+#[test]
+fn escape_hatch_opens_only_when_the_relayer_is_silent() {
+    let mut env = setup();
+    env.fund_pool(1_000 * USD);
+    let alice = trader(&mut env, 21 * USD);
+    env.svm.airdrop(&alice.pubkey(), 1_000_000_000).unwrap();
+    let id = env.open(&alice.pubkey(), &alice, true, 10 * USD, 10).unwrap();
+    let escape = |env: &mut Env| {
+        let tail = env.config().queue_tail;
+        let mut metas = acc::EscapeClose {
+            owner: alice.pubkey(),
+            config: config_pda(),
+            market: market_pda(0),
+            user_account: user_pda(&alice.pubkey()),
+            position: position_pda(id),
+            rent_payer: env.relayer.pubkey(),
+            price_update: env.price,
+            system_program: SYSTEM_PROGRAM,
+        }
+        .to_account_metas(None);
+        metas.push(meta(queue_pda(tail)));
+        metas.push(meta(queue_pda(tail + 1)));
+        let i = Instruction { program_id: tradrbot_solana::ID, accounts: metas, data: ix::EscapeClose {}.data() };
+        env.send(&[i], &alice, &[])
+    };
+    assert!(escape(&mut env).unwrap_err().contains("EscapeNotActive"));
+    env.warp(86_401);
+    env.set_price(60_000.0, env.now());
+    escape(&mut env).unwrap();
+    assert_eq!(env.user(&alice.pubkey()).balance, 20 * USD);
+    env.assert_solvent_books();
+}
+
+#[test]
+fn points_rewards_round() {
+    let mut env = setup();
+    env.fund_pool(1_000 * USD);
+    admin_ix(&mut env, ix::SetRewardsParams { share_bps: 5_000, round_length: 7 * 86_400 }.data());
+    let alice = trader(&mut env, 101 * USD);
+    let bob = trader(&mut env, 101 * USD);
+    // A 100x liquidation creates fees: 2% of 100 = 2, stakers' half = 1.
+    let id = env.open(&alice.pubkey(), &alice, true, 100 * USD, 100).unwrap();
+    env.warp(1);
+    env.set_price(59_400.0, env.now());
+    let keeper = env.relayer.insecure_clone();
+    env.liquidate(id, &alice.pubkey(), &keeper).unwrap();
+
+    let dev = env.dev.insecure_clone();
+    rewards_ix(&mut env, &dev, ix::PushRewards {}.data(), &[]).unwrap();
+    let c = env.config();
+    assert_eq!(c.rewards_pool, 500_000); // half of the stakers' 1 to points
+    assert!(rewards_ix(&mut env, &dev, ix::OpenRound {}.data(), &[]).unwrap_err().contains("RoundState"), "window not over");
+    env.warp(7 * 86_400);
+    rewards_ix(&mut env, &dev, ix::OpenRound {}.data(), &[]).unwrap();
+    // A stranger can't pay; the distributor pays each wallet once, within budget.
+    let stranger = Keypair::new();
+    assert!(rewards_ix(&mut env, &stranger, ix::PayRewards { amounts: vec![1] }.data(), &[bob.pubkey()]).is_err());
+    assert!(rewards_ix(&mut env, &dev, ix::PayRewards { amounts: vec![600_000] }.data(), &[bob.pubkey()]).unwrap_err().contains("OverBudget"));
+    rewards_ix(&mut env, &dev, ix::PayRewards { amounts: vec![300_000] }.data(), &[bob.pubkey()]).unwrap();
+    assert!(rewards_ix(&mut env, &dev, ix::PayRewards { amounts: vec![1] }.data(), &[bob.pubkey()]).unwrap_err().contains("AlreadyPaid"));
+    assert_eq!(env.user(&bob.pubkey()).balance, 100 * USD + 300_000);
+    rewards_ix(&mut env, &dev, ix::CloseRound {}.data(), &[]).unwrap();
+    let c = env.config();
+    assert_eq!((c.round, c.rewards_pool, c.round_open), (2, 200_000, false));
     env.assert_solvent_books();
 }
