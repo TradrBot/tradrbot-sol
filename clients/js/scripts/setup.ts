@@ -14,10 +14,10 @@ import {
   address, appendTransactionMessageInstructions, createKeyPairSignerFromBytes, createSolanaRpc, createSolanaRpcSubscriptions,
   createTransactionMessage, getSignatureFromTransaction, pipe, sendAndConfirmTransactionFactory,
   setTransactionMessageFeePayerSigner, setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
-  assertIsTransactionWithBlockhashLifetime, type Address, type Instruction, type TransactionSigner,
+  assertIsTransactionWithBlockhashLifetime, getAddressEncoder, getProgramDerivedAddress, type Address, type Instruction, type TransactionSigner,
 } from "@solana/kit";
 import {
-  findConfigPda, findMarketPda, getInitializeInstructionAsync, getListMarketInstructionAsync, getSetAgentFeeInstructionAsync,
+  TRADRBOT_SOLANA_PROGRAM_ADDRESS, findConfigPda, findMarketPda, getInitializeInstructionAsync, getListMarketInstructionAsync, getSetAgentFeeInstructionAsync,
   getSetHoldFeeInstructionAsync, getSetRewardsParamsInstructionAsync,
 } from "../src/generated/index.ts";
 
@@ -39,6 +39,7 @@ const keeper = address(env("KEEPER"));
 const treasury = address(env("TREASURY"));
 const collateralMint = address(env("COLLATERAL_MINT"));
 const TOKEN_2022 = address("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+const LOADER = address("BPFLoaderUpgradeab1e11111111111111111111111");
 const tokenProgram = address(process.env.TOKEN_PROGRAM ?? TOKEN_2022); // USDG is Token-2022
 
 const USD = 1_000_000n;
@@ -81,6 +82,9 @@ const [config] = await findConfigPda();
 if (!(await exists(config))) {
   await run("initialize", [await getInitializeInstructionAsync({
     admin, collateralMint, tokenProgram,
+    // initialize only accepts the program's upgrade authority (the deployer) as admin
+    program: TRADRBOT_SOLANA_PROGRAM_ADDRESS,
+    programData: (await getProgramDerivedAddress({ programAddress: LOADER, seeds: [getAddressEncoder().encode(TRADRBOT_SOLANA_PROGRAM_ADDRESS)] }))[0],
     executor: relayer, guardian: keeper, marketKeeper: keeper, agentRegistrar: keeper, devFeeRecipient: treasury, distributor: keeper,
     fees: { winFeeBps: 200, lossFeeBps: 200, liqFeeBps: 200 },
     limits: { deadbandDivisor: 50_000, intentTtl: 3_600, escapeDelay: 86_400, priceJumpWindow: 60, minDeposit: 10n * USD, minWithdraw: 10n * USD, activationFee: USD, stakerRewardCap: 5_000_000n * USD },

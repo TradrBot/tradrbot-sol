@@ -22,6 +22,7 @@ const WAD: u128 = 1_000_000_000_000_000_000;
 const USD: u64 = 1_000_000;
 const T0: i64 = 1_800_000_000;
 const BTC_FEED: [u8; 32] = [7u8; 32];
+const LOADER: Pubkey = Pubkey::from_str_const("BPFLoaderUpgradeab1e11111111111111111111111");
 const TOKEN_PROGRAM: Pubkey = Pubkey::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const SYSTEM_PROGRAM: Pubkey = Pubkey::from_str_const("11111111111111111111111111111111");
 
@@ -321,6 +322,12 @@ fn setup() -> Env {
     }
     let mint = CreateMint::new(&mut svm, &admin).decimals(6).send().unwrap();
     MINT.with(|m| *m.borrow_mut() = mint);
+    // LiteSVM deploys with no upgrade authority: make the admin the program's upgrade authority.
+    let program_data = Pubkey::find_program_address(&[tradrbot_solana::ID.as_ref()], &LOADER).0;
+    let mut pd = svm.get_account(&program_data).unwrap();
+    pd.data[12] = 1;
+    pd.data[13..45].copy_from_slice(admin.pubkey().as_ref());
+    svm.set_account(program_data, pd).unwrap();
     let mut env = Env { svm, admin, relayer, dev, mint, price: Pubkey::new_unique(), atas: Default::default() };
     env.set_price(60_000.0, T0);
 
@@ -348,6 +355,8 @@ fn setup() -> Env {
         program_id: tradrbot_solana::ID,
         accounts: acc::Initialize {
             admin: admin.pubkey(),
+            program: tradrbot_solana::ID,
+            program_data: Pubkey::find_program_address(&[tradrbot_solana::ID.as_ref()], &LOADER).0,
             config: config_pda(),
             collateral_mint: mint,
             vault: vault_pda(),
@@ -733,4 +742,77 @@ fn sessions_need_a_deposit_first() {
     assert!(env.register_session(&fresh, &key.pubkey(), T0 + 3_600).is_err());
     env.deposit(&fresh, 11 * USD).unwrap();
     env.register_session(&fresh, &key.pubkey(), T0 + 3_600).unwrap();
+}
+
+// ---------------------------------------------------------------- audit fixes
+
+#[test]
+fn prices_only_move_forward() {
+    let mut env = setup();
+    env.fund_pool(10_000 * USD);
+    let alice = trader(&mut env, 101 * USD);
+    let t = env.now();
+    // A favourable genuine print from a few seconds ago, kept aside by the trader.
+    env.set_price(60_300.0, t - 3);
+    let wick = env.svm.get_account(&env.price).unwrap();
+    env.set_price(60_000.0, t);
+    let id = env.open(&alice.pubkey(), &alice, true, 100 * USD, 100).unwrap();
+    env.warp(10);
+    env.set_price(60_000.0, env.now());
+    // The market already settled at a newer print: the older wick is refused even with an early signed_at.
+    env.svm.set_account(env.price, wick).unwrap();
+    assert!(env.close(id, &alice.pubkey(), &alice).unwrap_err().contains("PriceTooOld"));
+}
+
+#[test]
+fn renewing_a_session_keeps_its_payer_and_agent_flag() {
+    let mut env = setup();
+    let alice = trader(&mut env, 50 * USD);
+    let key = Keypair::new();
+    env.register_session(&alice, &key.pubkey(), T0 + 3_600).unwrap();
+    let admin = env.admin.insecure_clone();
+    let i = Instruction {
+        program_id: tradrbot_solana::ID,
+        accounts: acc::SetAgentKey { signer: admin.pubkey(), config: config_pda(), session: session_pda(&alice.pubkey(), &key.pubkey()) }.to_account_metas(None),
+        data: ix::SetAgentKey { is_agent: true }.data(),
+    };
+    env.send(&[i], &admin, &[]).unwrap();
+    // Renew with the user as payer.
+    env.svm.airdrop(&alice.pubkey(), 1_000_000_000).unwrap();
+    let i = Instruction {
+        program_id: tradrbot_solana::ID,
+        accounts: acc::RegisterSession { payer: alice.pubkey(), user: alice.pubkey(), user_account: user_pda(&alice.pubkey()), session: session_pda(&alice.pubkey(), &key.pubkey()), system_program: SYSTEM_PROGRAM }.to_account_metas(None),
+        data: ix::RegisterSession { key: key.pubkey(), expiry: T0 + 7_200 }.data(),
+    };
+    env.send(&[i], &alice, &[]).unwrap();
+    let a = env.svm.get_account(&session_pda(&alice.pubkey(), &key.pubkey())).unwrap();
+    let s = Session::try_deserialize(&mut a.data.as_slice()).unwrap();
+    assert_eq!((s.rent_payer, s.is_agent, s.expiry), (env.relayer.pubkey(), true, T0 + 7_200));
+}
+
+#[test]
+fn only_the_upgrade_authority_initializes() {
+    let mut svm = LiteSVM::new();
+    svm.add_program_from_file(tradrbot_solana::ID, "../target/deploy/tradrbot_solana.so").unwrap();
+    let attacker = Keypair::new();
+    svm.airdrop(&attacker.pubkey(), 10_000_000_000).unwrap();
+    let mint = CreateMint::new(&mut svm, &attacker).decimals(6).send().unwrap();
+    let vault = Pubkey::find_program_address(&[config_pda().as_ref(), TOKEN_PROGRAM.as_ref(), mint.as_ref()], &ATA_PROGRAM).0;
+    let p = InitParams {
+        executor: attacker.pubkey(), guardian: attacker.pubkey(), market_keeper: attacker.pubkey(), agent_registrar: attacker.pubkey(),
+        dev_fee_recipient: attacker.pubkey(), distributor: attacker.pubkey(), fees: Fees::default(),
+        limits: Limits { deadband_divisor: 50_000, intent_ttl: 3_600, escape_delay: 86_400, price_jump_window: 60, min_deposit: 1, min_withdraw: 1, activation_fee: 0, staker_reward_cap: 1 },
+    };
+    let i = Instruction {
+        program_id: tradrbot_solana::ID,
+        accounts: acc::Initialize {
+            admin: attacker.pubkey(), program: tradrbot_solana::ID,
+            program_data: Pubkey::find_program_address(&[tradrbot_solana::ID.as_ref()], &LOADER).0,
+            config: config_pda(), collateral_mint: mint, vault, token_program: TOKEN_PROGRAM, associated_token_program: ATA_PROGRAM, system_program: SYSTEM_PROGRAM,
+        }
+        .to_account_metas(None),
+        data: ix::Initialize { p }.data(),
+    };
+    let tx = Transaction::new(&[&attacker], Message::new(&[i], Some(&attacker.pubkey())), svm.latest_blockhash());
+    assert!(format!("{:?}", svm.send_transaction(tx).unwrap_err().meta.logs).contains("NotAdmin"));
 }

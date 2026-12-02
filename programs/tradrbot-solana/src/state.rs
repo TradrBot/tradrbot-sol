@@ -119,6 +119,9 @@ pub struct Market {
     pub short_oi: u64,
     pub last_price: u128,
     pub last_price_time: i64,
+    // Newest Pyth publish time this market has settled at. Prices only move forward (like the EVM oracle): a
+    // caller can't pick an older, more favourable genuine print from within max_age.
+    pub last_publish_time: i64,
     pub bump: u8,
 }
 

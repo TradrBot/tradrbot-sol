@@ -18,7 +18,7 @@ frontend/                  the TradrBot app with Solana wallets
 | Trade auth | EIP-712 intent + nonce, relayer submits | The user's wallet or session key **signs the transaction**; relayer is fee payer and must co-sign (`executor`) | Native signatures replace intents; the blockhash expires the tx; `signed_at` + `intent_ttl` still bound it |
 | Session keys | separate contract | `Session` PDA per (user, key) in the same program; `session_epoch` bump kills all | one program, one audit surface |
 | Batching | BatchExecutor | none: one tx per trade, several liquidations per tx | Solana txs are cheap and parallel |
-| Prices | Pyth pull pushed per batch | Pyth `PriceUpdateV2` accounts (owner = Pyth receiver, Full verification), parsed without the SDK; feed id, age, confidence, `publish_time >= signed_at` | no SDK version lock; same checks |
+| Prices | Pyth pull pushed per batch | Pyth `PriceUpdateV2` accounts (owner = Pyth receiver, Full verification), parsed without the SDK; feed id, age, confidence, `publish_time >= signed_at`, and **forward-only per market** (`last_publish_time`) | anyone can post a genuine print; forward-only stops picking an older favourable one (the EVM oracle only moves forward too) |
 | Collateral | USDG (6 dec) | USDG Token-2022 (`2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH`); vault = config's ATA; deposits credit what actually arrived | USDG has a transfer-fee extension (0% today) the issuer can turn on |
 | Rent | — | relayer pays rent for positions / queue entries / sessions and gets it back on close (`rent_payer` stored) | users never need SOL; nobody can farm the relayer's rent |
 | NFT | custom ERC-721, on-chain random traits | **Metaplex Core** collection minted by the keeper, transfers frozen (soulbound) until the team unfreezes | standard, no custom program to audit |
@@ -49,3 +49,12 @@ On top of the regular points, liquidated margin earns bonus points from a fixed 
 liquidated platform-wide: first $100k at 500 pts/$, $100k–$400k at 250 pts/$, $400k–$1M at 100 pts/$ (~185M points
 in all). Based on margin lost (real USDG into the pool), not notional, so leverage doesn't change it. The app shows
 the pool's progress and the current tier.
+
+## Trust assumptions
+
+- **USDG issuer (Paxos):** the mint has a permanent delegate (can move tokens out of any account, the vault
+  included), a transfer-fee extension (0% today; deposits credit what arrives), and a transfer-hook slot (none
+  today; if set, transfers need extra accounts and deposits/withdrawals stop until the app passes them).
+- **Relayer:** picks the price account for trades within `[signed_at, now]` and can delay closes; the escape hatch
+  opens after `escape_delay` of silence. Same as the EVM version.
+- **Admin / upgrade authority:** only the program's upgrade authority can `initialize`; both go to a Squads multisig.

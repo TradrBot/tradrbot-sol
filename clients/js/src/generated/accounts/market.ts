@@ -76,6 +76,7 @@ export type Market = {
   shortOi: bigint;
   lastPrice: bigint;
   lastPriceTime: bigint;
+  lastPublishTime: bigint;
   bump: number;
 };
 
@@ -91,6 +92,7 @@ export type MarketArgs = {
   shortOi: number | bigint;
   lastPrice: number | bigint;
   lastPriceTime: number | bigint;
+  lastPublishTime: number | bigint;
   bump: number;
 };
 
@@ -110,6 +112,7 @@ export function getMarketEncoder(): FixedSizeEncoder<MarketArgs> {
       ["shortOi", getU64Encoder()],
       ["lastPrice", getU128Encoder()],
       ["lastPriceTime", getI64Encoder()],
+      ["lastPublishTime", getI64Encoder()],
       ["bump", getU8Encoder()],
     ]),
     (value) => ({ ...value, discriminator: MARKET_DISCRIMINATOR }),
@@ -131,6 +134,7 @@ export function getMarketDecoder(): FixedSizeDecoder<Market> {
     ["shortOi", getU64Decoder()],
     ["lastPrice", getU128Decoder()],
     ["lastPriceTime", getI64Decoder()],
+    ["lastPublishTime", getI64Decoder()],
     ["bump", getU8Decoder()],
   ]);
 }
@@ -194,5 +198,5 @@ export async function fetchAllMaybeMarket(
 }
 
 export function getMarketSize(): number {
-  return 226;
+  return 234;
 }

@@ -65,10 +65,18 @@ pub fn is_confident(p: &PythPrice, max_conf_bps: u16) -> bool {
 }
 
 /// Settlement price: the frozen price for retired markets (publish time = max, so signed-at checks pass), else Pyth.
-pub fn settlement_price(market: &Market, account: &AccountInfo, now: i64) -> Result<(u128, i64, bool)> {
+pub fn settlement_price(market: &mut Market, account: &AccountInfo, now: i64) -> Result<(u128, i64, bool)> {
     if market.retired {
         return Ok((market.frozen_price, i64::MAX, true));
     }
-    let p = market_price(market, account, now)?;
+    let p = fresh_price(market, account, now)?;
     Ok((p.price, p.publish_time, is_confident(&p, market.config.max_conf_bps)))
+}
+
+/// `market_price`, and never older than the newest print this market already used; advances that mark.
+pub fn fresh_price(market: &mut Market, account: &AccountInfo, now: i64) -> Result<PythPrice> {
+    let p = market_price(market, account, now)?;
+    require!(p.publish_time >= market.last_publish_time, ErrorCode::PriceTooOld);
+    market.last_publish_time = p.publish_time;
+    Ok(p)
 }

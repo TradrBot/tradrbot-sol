@@ -62,6 +62,9 @@ export function getInitializeDiscriminatorBytes() {
 export type InitializeInstruction<
   TProgram extends string = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
   TAccountAdmin extends string | AccountMeta<string> = string,
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
+  TAccountProgramData extends string | AccountMeta<string> = string,
   TAccountConfig extends string | AccountMeta<string> = string,
   TAccountCollateralMint extends string | AccountMeta<string> = string,
   TAccountVault extends string | AccountMeta<string> = string,
@@ -80,6 +83,12 @@ export type InitializeInstruction<
         ? WritableSignerAccount<TAccountAdmin> &
             AccountSignerMeta<TAccountAdmin>
         : TAccountAdmin,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
+      TAccountProgramData extends string
+        ? ReadonlyAccount<TAccountProgramData>
+        : TAccountProgramData,
       TAccountConfig extends string
         ? WritableAccount<TAccountConfig>
         : TAccountConfig,
@@ -168,6 +177,8 @@ export function getInitializeInstructionDataCodec(): FixedSizeCodec<
 
 export type InitializeAsyncInput<
   TAccountAdmin extends string = string,
+  TAccountProgram extends string = string,
+  TAccountProgramData extends string = string,
   TAccountConfig extends string = string,
   TAccountCollateralMint extends string = string,
   TAccountVault extends string = string,
@@ -175,7 +186,10 @@ export type InitializeAsyncInput<
   TAccountAssociatedTokenProgram extends string = string,
   TAccountSystemProgram extends string = string,
 > = {
+  /** Must be the program's upgrade authority, so nobody can front-run the first initialize. */
   admin: TransactionSigner<TAccountAdmin>;
+  program?: Address<TAccountProgram>;
+  programData: Address<TAccountProgramData>;
   config?: Address<TAccountConfig>;
   collateralMint: Address<TAccountCollateralMint>;
   vault?: Address<TAccountVault>;
@@ -194,6 +208,8 @@ export type InitializeAsyncInput<
 
 export async function getInitializeInstructionAsync<
   TAccountAdmin extends string,
+  TAccountProgram extends string,
+  TAccountProgramData extends string,
   TAccountConfig extends string,
   TAccountCollateralMint extends string,
   TAccountVault extends string,
@@ -204,6 +220,8 @@ export async function getInitializeInstructionAsync<
 >(
   input: InitializeAsyncInput<
     TAccountAdmin,
+    TAccountProgram,
+    TAccountProgramData,
     TAccountConfig,
     TAccountCollateralMint,
     TAccountVault,
@@ -216,6 +234,8 @@ export async function getInitializeInstructionAsync<
   InitializeInstruction<
     TProgramAddress,
     TAccountAdmin,
+    TAccountProgram,
+    TAccountProgramData,
     TAccountConfig,
     TAccountCollateralMint,
     TAccountVault,
@@ -231,6 +251,8 @@ export async function getInitializeInstructionAsync<
   // Original accounts.
   const originalAccounts = {
     admin: { value: input.admin ?? null, isWritable: true },
+    program: { value: input.program ?? null, isWritable: false },
+    programData: { value: input.programData ?? null, isWritable: false },
     config: { value: input.config ?? null, isWritable: true },
     collateralMint: { value: input.collateralMint ?? null, isWritable: false },
     vault: { value: input.vault ?? null, isWritable: true },
@@ -250,6 +272,10 @@ export async function getInitializeInstructionAsync<
   const args = { ...input };
 
   // Resolve default values.
+  if (!accounts.program.value) {
+    accounts.program.value =
+      "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh" as Address<"GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh">;
+  }
   if (!accounts.config.value) {
     accounts.config.value = await findConfigPda();
   }
@@ -283,6 +309,8 @@ export async function getInitializeInstructionAsync<
   return Object.freeze({
     accounts: [
       getAccountMeta(accounts.admin),
+      getAccountMeta(accounts.program),
+      getAccountMeta(accounts.programData),
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.collateralMint),
       getAccountMeta(accounts.vault),
@@ -297,6 +325,8 @@ export async function getInitializeInstructionAsync<
   } as InitializeInstruction<
     TProgramAddress,
     TAccountAdmin,
+    TAccountProgram,
+    TAccountProgramData,
     TAccountConfig,
     TAccountCollateralMint,
     TAccountVault,
@@ -308,6 +338,8 @@ export async function getInitializeInstructionAsync<
 
 export type InitializeInput<
   TAccountAdmin extends string = string,
+  TAccountProgram extends string = string,
+  TAccountProgramData extends string = string,
   TAccountConfig extends string = string,
   TAccountCollateralMint extends string = string,
   TAccountVault extends string = string,
@@ -315,7 +347,10 @@ export type InitializeInput<
   TAccountAssociatedTokenProgram extends string = string,
   TAccountSystemProgram extends string = string,
 > = {
+  /** Must be the program's upgrade authority, so nobody can front-run the first initialize. */
   admin: TransactionSigner<TAccountAdmin>;
+  program?: Address<TAccountProgram>;
+  programData: Address<TAccountProgramData>;
   config: Address<TAccountConfig>;
   collateralMint: Address<TAccountCollateralMint>;
   vault: Address<TAccountVault>;
@@ -334,6 +369,8 @@ export type InitializeInput<
 
 export function getInitializeInstruction<
   TAccountAdmin extends string,
+  TAccountProgram extends string,
+  TAccountProgramData extends string,
   TAccountConfig extends string,
   TAccountCollateralMint extends string,
   TAccountVault extends string,
@@ -344,6 +381,8 @@ export function getInitializeInstruction<
 >(
   input: InitializeInput<
     TAccountAdmin,
+    TAccountProgram,
+    TAccountProgramData,
     TAccountConfig,
     TAccountCollateralMint,
     TAccountVault,
@@ -355,6 +394,8 @@ export function getInitializeInstruction<
 ): InitializeInstruction<
   TProgramAddress,
   TAccountAdmin,
+  TAccountProgram,
+  TAccountProgramData,
   TAccountConfig,
   TAccountCollateralMint,
   TAccountVault,
@@ -369,6 +410,8 @@ export function getInitializeInstruction<
   // Original accounts.
   const originalAccounts = {
     admin: { value: input.admin ?? null, isWritable: true },
+    program: { value: input.program ?? null, isWritable: false },
+    programData: { value: input.programData ?? null, isWritable: false },
     config: { value: input.config ?? null, isWritable: true },
     collateralMint: { value: input.collateralMint ?? null, isWritable: false },
     vault: { value: input.vault ?? null, isWritable: true },
@@ -388,6 +431,10 @@ export function getInitializeInstruction<
   const args = { ...input };
 
   // Resolve default values.
+  if (!accounts.program.value) {
+    accounts.program.value =
+      "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh" as Address<"GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh">;
+  }
   if (!accounts.tokenProgram.value) {
     accounts.tokenProgram.value =
       "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" as Address<"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA">;
@@ -405,6 +452,8 @@ export function getInitializeInstruction<
   return Object.freeze({
     accounts: [
       getAccountMeta(accounts.admin),
+      getAccountMeta(accounts.program),
+      getAccountMeta(accounts.programData),
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.collateralMint),
       getAccountMeta(accounts.vault),
@@ -419,6 +468,8 @@ export function getInitializeInstruction<
   } as InitializeInstruction<
     TProgramAddress,
     TAccountAdmin,
+    TAccountProgram,
+    TAccountProgramData,
     TAccountConfig,
     TAccountCollateralMint,
     TAccountVault,
@@ -434,13 +485,16 @@ export type ParsedInitializeInstruction<
 > = {
   programAddress: Address<TProgram>;
   accounts: {
+    /** Must be the program's upgrade authority, so nobody can front-run the first initialize. */
     admin: TAccountMetas[0];
-    config: TAccountMetas[1];
-    collateralMint: TAccountMetas[2];
-    vault: TAccountMetas[3];
-    tokenProgram: TAccountMetas[4];
-    associatedTokenProgram: TAccountMetas[5];
-    systemProgram: TAccountMetas[6];
+    program: TAccountMetas[1];
+    programData: TAccountMetas[2];
+    config: TAccountMetas[3];
+    collateralMint: TAccountMetas[4];
+    vault: TAccountMetas[5];
+    tokenProgram: TAccountMetas[6];
+    associatedTokenProgram: TAccountMetas[7];
+    systemProgram: TAccountMetas[8];
   };
   data: InitializeInstructionData;
 };
@@ -453,7 +507,7 @@ export function parseInitializeInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedInitializeInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 7) {
+  if (instruction.accounts.length < 9) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -467,6 +521,8 @@ export function parseInitializeInstruction<
     programAddress: instruction.programAddress,
     accounts: {
       admin: getNextAccount(),
+      program: getNextAccount(),
+      programData: getNextAccount(),
       config: getNextAccount(),
       collateralMint: getNextAccount(),
       vault: getNextAccount(),

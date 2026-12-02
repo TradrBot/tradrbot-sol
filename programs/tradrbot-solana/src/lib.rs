@@ -214,7 +214,8 @@ pub mod tradrbot_solana {
         let now = Clock::get()?.unix_timestamp;
         let m = &mut ctx.accounts.market;
         require!(!m.retired, ErrorCode::MarketIsRetired);
-        let p = oracle::market_price(m, &ctx.accounts.price_update, now)?;
+        let p = oracle::fresh_price(m, &ctx.accounts.price_update, now)?;
+        require!(oracle::is_confident(&p, m.config.max_conf_bps), ErrorCode::PriceUncertain);
         m.retired = true;
         m.frozen_price = p.price;
         emit!(MarketRetired { market: m.id, frozen_price: p.price });
@@ -300,13 +301,16 @@ pub mod tradrbot_solana {
         require_keys_neq!(key, Pubkey::default(), ErrorCode::InvalidSigner);
         let u = &ctx.accounts.user_account;
         let s = &mut ctx.accounts.session;
-        s.user = ctx.accounts.user.key();
-        s.key = key;
+        if s.user == Pubkey::default() {
+            // First registration. A renewal only moves expiry and epoch: it must not hand the rent to a new payer
+            // nor clear the registrar's agent flag (that would dodge the agent fee).
+            s.user = ctx.accounts.user.key();
+            s.key = key;
+            s.rent_payer = ctx.accounts.payer.key();
+            s.bump = ctx.bumps.session;
+        }
         s.expiry = expiry;
         s.epoch = u.session_epoch;
-        s.is_agent = false; // only the registrar marks agent keys
-        s.rent_payer = ctx.accounts.payer.key();
-        s.bump = ctx.bumps.session;
         emit!(SessionRegistered { user: s.user, key, expiry });
         Ok(())
     }
@@ -349,7 +353,7 @@ pub mod tradrbot_solana {
         );
         require!(u.balance >= p.margin, ErrorCode::InsufficientBalance);
 
-        let px = oracle::market_price(m, &ctx.accounts.price_update, now)?;
+        let px = oracle::fresh_price(m, &ctx.accounts.price_update, now)?;
         // The fill must use a price published at or after the user signed (no stale-price options).
         require!(px.publish_time >= p.signed_at, ErrorCode::PriceTooOld);
         require!(oracle::is_confident(&px, m.config.max_conf_bps), ErrorCode::PriceUncertain);
@@ -400,7 +404,7 @@ pub mod tradrbot_solana {
         authorize(&ctx.accounts.authority, &ctx.accounts.user_account, ctx.accounts.session.as_deref(), now)?;
         ctx.accounts.config.last_executor_activity = now;
 
-        let (price, publish_time, confident) = oracle::settlement_price(&ctx.accounts.market, &ctx.accounts.price_update, now)?;
+        let (price, publish_time, confident) = oracle::settlement_price(&mut ctx.accounts.market, &ctx.accounts.price_update, now)?;
         require!(confident, ErrorCode::PriceUncertain);
         require!(publish_time >= p.signed_at, ErrorCode::PriceTooOld);
         if p.price_limit != 0 {
@@ -427,7 +431,7 @@ pub mod tradrbot_solana {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &ctx.accounts.config;
         require!(now > cfg.last_executor_activity + cfg.limits.escape_delay as i64, ErrorCode::EscapeNotActive);
-        let (price, publish_time, confident) = oracle::settlement_price(&ctx.accounts.market, &ctx.accounts.price_update, now)?;
+        let (price, publish_time, confident) = oracle::settlement_price(&mut ctx.accounts.market, &ctx.accounts.price_update, now)?;
         require!(confident, ErrorCode::PriceUncertain);
         require!(publish_time >= ctx.accounts.position.opened_at, ErrorCode::PriceTooOld);
         let payer = ctx.accounts.owner.to_account_info();
@@ -527,7 +531,7 @@ pub mod tradrbot_solana {
         } else {
             cfg.side_bucket = add(cfg.side_bucket, amount)?;
         }
-        cfg.tracked_lp = cfg.tracked_lp.checked_add(amount as i64).ok_or(error!(ErrorCode::MathOverflow))?;
+        cfg.tracked_lp = cfg.tracked_lp.checked_add(i64::try_from(amount).map_err(|_| error!(ErrorCode::MathOverflow))?).ok_or(error!(ErrorCode::MathOverflow))?;
         emit!(PoolFunded { from: ctx.accounts.funder.key(), amount });
         Ok(())
     }
@@ -722,9 +726,8 @@ fn close_at(cfg: &mut Config, m: &mut Market, u: &mut UserAccount, pos: &Positio
 
     // Hold fee: out of the trader's own margin (never more than what is left after the loss).
     let held = (now - pos.opened_at).max(0) as u128;
-    let mut hold = (margin as u128 * cfg.hold_fee_bps_per_day as u128 * held / (BPS * SECONDS_PER_DAY)) as u64;
+    let hold = (margin as u128 * cfg.hold_fee_bps_per_day as u128 * held / (BPS * SECONDS_PER_DAY)).min((margin - loss) as u128) as u64;
     if hold > 0 {
-        hold = hold.min(margin - loss);
         margin -= hold;
         loss = loss.min(margin);
         accrue_fee(cfg, hold)?;
@@ -801,8 +804,13 @@ fn vault_transfer<'info>(
 
 #[derive(Accounts)]
 pub struct Initialize<'info> {
+    /// Must be the program's upgrade authority, so nobody can front-run the first initialize.
     #[account(mut)]
     pub admin: Signer<'info>,
+    #[account(constraint = program.programdata_address()? == Some(program_data.key()) @ ErrorCode::NotAdmin)]
+    pub program: Program<'info, crate::program::TradrbotSolana>,
+    #[account(constraint = program_data.upgrade_authority_address == Some(admin.key()) @ ErrorCode::NotAdmin)]
+    pub program_data: Account<'info, ProgramData>,
     #[account(init, payer = admin, space = 8 + Config::INIT_SPACE, seeds = [SEED_CONFIG], bump)]
     pub config: Box<Account<'info, Config>>,
     pub collateral_mint: InterfaceAccount<'info, Mint>,
