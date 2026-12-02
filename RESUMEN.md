@@ -1,6 +1,6 @@
 # TradrBot en Solana — resumen
 
-Todo vive en `~/dev/tradrbot-solana` (git local, identidad TradrBot, sin remoto). Nada desplegado.
+Todo vive en `~/dev/tradrbot-solana` → GitHub `TradrBot/tradrbot-sol` (privado). Nada desplegado.
 
 ## Qué hay
 
@@ -58,10 +58,10 @@ Tampoco se probó con una wallet real.
 
 ## Para mañana (devnet)
 
-1. **Hacer backup de `~/dev/tradrbot-solana/target/deploy/tradrbot_solana-keypair.json`** en un lugar seguro (no en iCloud). Es la dirección del programa y no está en git.
-2. Crear las wallets: admin/deployer, relayer, keeper y tesorería. Cargarles SOL de devnet; el deploy pide unos 5 SOL.
-3. Deploy del programa, después `clients/js/scripts/setup.ts` con un USDG de prueba (el faucet del relayer lo reparte).
-4. Levantar el backend (Postgres + los servicios) y el front apuntando a devnet.
+1. ~~Backup del keypair del programa~~: copia en `~/.tradrbot/solana/` (falta una segunda copia fuera de la Mac).
+2. Crear las wallets: admin/deployer, relayer, keeper, tesorería y el firmante del oráculo (solo firma, no necesita SOL). Cargarles SOL de devnet; el deploy pide unos 5 SOL.
+3. Deploy del programa, después `clients/js/scripts/setup.ts` con un USDG de prueba (el faucet del relayer lo reparte) y `ORACLE_SIGNER=<dirección del firmante>`.
+4. Levantar el backend (Postgres + `fair-oracle` + los servicios, con `ORACLE=fair` y `HERMES_URL` apuntando al fair-oracle) y el front apuntando a devnet.
 5. Probar con Phantom: depósito, sesión, abrir/cerrar, una liquidación, la cola y el NFT.
 
 ## Pendiente / preguntas

@@ -4,10 +4,10 @@ The Solana version of TradrBot (the EVM original lives in `~/dev/tradrbot`, Robi
 rules, same API for the app; only the chain layer changes.
 
 ```
-programs/tradrbot-solana   Anchor program: exchange, session keys, Pyth reader, payout queue, points-rewards rounds
+programs/tradrbot-solana   Anchor program: exchange, session keys, price reader (fair oracle or Pyth), payout queue, points-rewards rounds
 tests/                     LiteSVM end-to-end tests against the built .so
 clients/js                 Codama-generated TS client from the IDL (the only way backend and app build instructions)
-backend/                   relayer, prices, keepers (liquidator, harvester, heartbeat, rewards, NFT minter), indexer + API
+backend/                   fair-oracle, relayer, prices, keepers (liquidator, harvester, heartbeat, rewards, NFT minter), indexer + API
 frontend/                  the TradrBot app with Solana wallets
 ```
 
@@ -18,7 +18,8 @@ frontend/                  the TradrBot app with Solana wallets
 | Trade auth | EIP-712 intent + nonce, relayer submits | The user's wallet or session key **signs the transaction**; relayer is fee payer and must co-sign (`executor`) | Native signatures replace intents; the blockhash expires the tx; `signed_at` + `intent_ttl` still bound it |
 | Session keys | separate contract | `Session` PDA per (user, key) in the same program; `session_epoch` bump kills all | one program, one audit surface |
 | Batching | BatchExecutor | none: one tx per trade, several liquidations per tx | Solana txs are cheap and parallel |
-| Prices | Pyth pull pushed per batch | Pyth `PriceUpdateV2` accounts (owner = Pyth receiver, Full verification), parsed without the SDK; feed id, age, confidence, `publish_time >= signed_at`, and **forward-only per market** (`last_publish_time`) | anyone can post a genuine print; forward-only stops picking an older favourable one (the EVM oracle only moves forward too) |
+| Prices (fair oracle) | trusted signer in `PriceOracle` (median of 6 venues) | `post_price` writes a `SignedPrice` PDA per feed after the Ed25519 precompile checks `config.oracle_signer`'s signature over tag + program id + feed + price + conf + expo + publish_time; read like a Pyth account (same checks). Rotating the key retires its prints; clearing it leaves Pyth only | Pyth's Hermes now needs a paid plan; the fair oracle is public data anyone can recompute (`/audit`) |
+| Prices (Pyth) | Pyth pull pushed per batch | Pyth `PriceUpdateV2` accounts (owner = Pyth receiver, Full verification), parsed without the SDK; feed id, age, confidence, `publish_time >= signed_at`, and **forward-only per market** (`last_publish_time`) | anyone can post a genuine print; forward-only stops picking an older favourable one (the EVM oracle only moves forward too) |
 | Collateral | USDG (6 dec) | USDG Token-2022 (`2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH`); vault = config's ATA; deposits credit what actually arrived | USDG has a transfer-fee extension (0% today) the issuer can turn on |
 | Rent | — | relayer pays rent for positions / queue entries / sessions and gets it back on close (`rent_payer` stored) | users never need SOL; nobody can farm the relayer's rent |
 | NFT | custom ERC-721, on-chain random traits | **Metaplex Core** collection minted by the keeper, transfers frozen (soulbound) until the team unfreezes | standard, no custom program to audit |

@@ -6,7 +6,8 @@
  *     pnpm tsx scripts/setup.ts
  *
  * Roles (base58): RELAYER is the executor; KEEPER is guardian, market keeper, agent registrar and points
- * distributor; TREASURY receives the team's fees. Hand the admin to a Squads multisig afterwards (propose_admin).
+ * distributor; TREASURY receives the team's fees; ORACLE_SIGNER (optional) is the fair oracle's key (the address its
+ * /health shows), which `post_price` checks. Hand the admin to a Squads multisig afterwards (propose_admin).
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -18,7 +19,7 @@ import {
 } from "@solana/kit";
 import {
   TRADRBOT_SOLANA_PROGRAM_ADDRESS, findConfigPda, findMarketPda, getInitializeInstructionAsync, getListMarketInstructionAsync, getSetAgentFeeInstructionAsync,
-  getSetHoldFeeInstructionAsync, getSetRewardsParamsInstructionAsync,
+  getSetHoldFeeInstructionAsync, getSetRewardsParamsInstructionAsync, fetchConfig, getSetRoleInstructionAsync, Role,
 } from "../src/generated/index.ts";
 
 const CLUSTERS = { localnet: "http://127.0.0.1:8899", devnet: "https://api.devnet.solana.com", "mainnet-beta": "https://api.mainnet-beta.solana.com" } as const;
@@ -100,4 +101,11 @@ for (const m of MARKETS) {
   const [pda] = await findMarketPda({ id: m.id });
   if (await exists(pda)) { console.log(`  = ${m.name} ${pda}`); continue; }
   await run(`list ${m.name}`, [await getListMarketInstructionAsync({ admin, id: m.id, feedId: m.feedId, maxAge: m.maxAge, configArg: m.config, risk: m.risk })]);
+}
+
+// The fair oracle's signing key (a fresh key per cluster: devnet and mainnet share the program id).
+if (process.env.ORACLE_SIGNER) {
+  const signer = address(process.env.ORACLE_SIGNER);
+  if ((await fetchConfig(rpc, config)).data.oracleSigner === signer) console.log(`  = oracle signer ${signer}`);
+  else await run(`oracle signer ${signer}`, [await getSetRoleInstructionAsync({ admin, role: Role.OracleSigner, account: signer })]);
 }
