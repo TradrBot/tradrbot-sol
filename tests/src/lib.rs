@@ -43,11 +43,11 @@ fn market_pda(id: u32) -> Pubkey {
 fn user_pda(owner: &Pubkey) -> Pubkey {
     pda(&[SEED_USER, owner.as_ref()])
 }
-fn position_pda(id: u64) -> Pubkey {
-    pda(&[SEED_POSITION, &id.to_le_bytes()])
+fn position_pda(owner: &Pubkey, nonce: u64) -> Pubkey {
+    pda(&[SEED_POSITION, owner.as_ref(), &nonce.to_le_bytes()])
 }
-fn queue_pda(i: u64) -> Pubkey {
-    pda(&[SEED_QUEUE, &i.to_le_bytes()])
+fn queue_pda(position_id: u64, slot: u8) -> Pubkey {
+    pda(&[SEED_QUEUE, &position_id.to_le_bytes(), &[slot]])
 }
 fn session_pda(user: &Pubkey, key: &Pubkey) -> Pubkey {
     pda(&[SEED_SESSION, user.as_ref(), key.as_ref()])
@@ -64,6 +64,7 @@ struct Env {
     mint: Pubkey,
     price: Pubkey, // the BTC PriceUpdateV2 account
     atas: std::collections::HashMap<Pubkey, Pubkey>,
+    positions: std::collections::HashMap<u64, Pubkey>, // position id -> its PDA
 }
 
 impl Env {
@@ -193,6 +194,7 @@ impl Env {
 
     fn open(&mut self, user: &Pubkey, authority: &Keypair, is_long: bool, margin: u64, leverage: u16) -> Result<u64, String> {
         let id = self.config().next_position_id;
+        let position = position_pda(user, self.user(user).position_nonce);
         let session = if authority.pubkey() != *user { Some(session_pda(user, &authority.pubkey())) } else { None };
         let metas = acc::OpenPosition {
             executor: self.relayer.pubkey(),
@@ -201,11 +203,12 @@ impl Env {
             market: market_pda(0),
             user_account: user_pda(user),
             session,
-            position: position_pda(id),
+            position,
             price_update: self.price,
             system_program: SYSTEM_PROGRAM,
         }
         .to_account_metas(None);
+        self.positions.insert(id, position);
         let p = OpenParams { user: *user, is_long, margin, leverage, price_limit: 0, signed_at: self.now() - 1 };
         let i = Instruction { program_id: tradrbot_solana::ID, accounts: metas, data: ix::OpenPosition { p }.data() };
         let relayer = self.relayer.insecure_clone();
@@ -214,7 +217,6 @@ impl Env {
 
     fn close(&mut self, id: u64, owner: &Pubkey, authority: &Keypair) -> Result<(), String> {
         let session = if authority.pubkey() != *owner { Some(session_pda(owner, &authority.pubkey())) } else { None };
-        let tail = self.config().queue_tail;
         let mut metas = acc::ClosePosition {
             executor: self.relayer.pubkey(),
             authority: authority.pubkey(),
@@ -222,15 +224,15 @@ impl Env {
             market: market_pda(0),
             user_account: user_pda(owner),
             session,
-            position: position_pda(id),
+            position: self.positions[&id],
             rent_payer: self.relayer.pubkey(),
             price_update: self.price,
             system_program: SYSTEM_PROGRAM,
         }
         .to_account_metas(None);
         // Free queue slots, in case the pool can't pay the win in full.
-        metas.push(meta(queue_pda(tail)));
-        metas.push(meta(queue_pda(tail + 1)));
+        metas.push(meta(queue_pda(id, 0)));
+        metas.push(meta(queue_pda(id, 1)));
         let p = CloseParams { price_limit: 0, signed_at: self.now() - 1 };
         let i = Instruction { program_id: tradrbot_solana::ID, accounts: metas, data: ix::ClosePosition { p }.data() };
         let relayer = self.relayer.insecure_clone();
@@ -245,7 +247,7 @@ impl Env {
                 config: config_pda(),
                 market: market_pda(0),
                 user_account: user_pda(owner),
-                position: position_pda(id),
+                position: self.positions[&id],
                 rent_payer: self.relayer.pubkey(),
                 price_update: self.price,
             }
@@ -295,10 +297,10 @@ impl Env {
         self.send(&[i], &admin, &[]).unwrap();
     }
 
-    fn harvest(&mut self, entries: &[(u64, Pubkey)]) {
+    fn harvest(&mut self, entries: &[(u64, u8, Pubkey)]) {
         let mut metas = acc::Harvest { config: config_pda() }.to_account_metas(None);
-        for (i, user) in entries {
-            metas.push(meta(queue_pda(*i)));
+        for (position_id, slot, user) in entries {
+            metas.push(meta(queue_pda(*position_id, *slot)));
             metas.push(meta(user_pda(user)));
             metas.push(meta(self.relayer.pubkey()));
         }
@@ -328,7 +330,7 @@ fn setup() -> Env {
     pd.data[12] = 1;
     pd.data[13..45].copy_from_slice(admin.pubkey().as_ref());
     svm.set_account(program_data, pd).unwrap();
-    let mut env = Env { svm, admin, relayer, dev, mint, price: Pubkey::new_unique(), atas: Default::default() };
+    let mut env = Env { svm, admin, relayer, dev, mint, price: Pubkey::new_unique(), atas: Default::default(), positions: Default::default() };
     env.set_price(60_000.0, T0);
 
     let p = InitParams {
@@ -426,7 +428,7 @@ fn session_key_trades_and_cannot_withdraw() {
     env.close(id, &alice.pubkey(), &key).unwrap();
     let after = env.user(&alice.pubkey()).balance;
     assert!(after > 100 * USD && after < 100 * USD + 10 * USD, "balance {after}");
-    assert!(env.svm.get_account(&position_pda(id)).map(|a| a.lamports == 0).unwrap_or(true), "position closed");
+    assert!(env.svm.get_account(&env.positions[&id]).map(|a| a.lamports == 0).unwrap_or(true), "position closed");
     assert_eq!(env.market().long_oi, 0);
 
     // The session key can't withdraw: withdrawals use the wallet's own account.
@@ -473,7 +475,6 @@ fn only_the_relayer_submits_trades() {
     let mut env = setup();
     env.fund_pool(1_000 * USD);
     let alice = trader(&mut env, 50 * USD);
-    let id = env.config().next_position_id;
     let i = Instruction {
         program_id: tradrbot_solana::ID,
         accounts: acc::OpenPosition {
@@ -483,7 +484,7 @@ fn only_the_relayer_submits_trades() {
             market: market_pda(0),
             user_account: user_pda(&alice.pubkey()),
             session: None,
-            position: position_pda(id),
+            position: position_pda(&alice.pubkey(), 0),
             price_update: env.price,
             system_program: SYSTEM_PROGRAM,
         }
@@ -578,7 +579,7 @@ fn unpaid_win_waits_in_line_and_gets_paid() {
     };
     env.send(&[i], &relayer, &[]).unwrap();
 
-    env.harvest(&[(0, winner.pubkey()), (1, dev)]);
+    env.harvest(&[(w, 0, winner.pubkey()), (w, 1, dev)]);
     let c = env.config();
     assert_eq!(c.queue_head, 2);
     assert_eq!(c.total_queued, 0);
@@ -644,20 +645,19 @@ fn escape_hatch_opens_only_when_the_relayer_is_silent() {
     env.svm.airdrop(&alice.pubkey(), 1_000_000_000).unwrap();
     let id = env.open(&alice.pubkey(), &alice, true, 10 * USD, 10).unwrap();
     let escape = |env: &mut Env| {
-        let tail = env.config().queue_tail;
         let mut metas = acc::EscapeClose {
             owner: alice.pubkey(),
             config: config_pda(),
             market: market_pda(0),
             user_account: user_pda(&alice.pubkey()),
-            position: position_pda(id),
+            position: env.positions[&id],
             rent_payer: env.relayer.pubkey(),
             price_update: env.price,
             system_program: SYSTEM_PROGRAM,
         }
         .to_account_metas(None);
-        metas.push(meta(queue_pda(tail)));
-        metas.push(meta(queue_pda(tail + 1)));
+        metas.push(meta(queue_pda(id, 0)));
+        metas.push(meta(queue_pda(id, 1)));
         let i = Instruction { program_id: tradrbot_solana::ID, accounts: metas, data: ix::EscapeClose {}.data() };
         env.send(&[i], &alice, &[])
     };
@@ -726,7 +726,7 @@ fn lamports_sent_to_the_next_queue_slot_do_not_block_closes() {
     let mut env = setup(); // empty pool: the win must be queued
     let winner = trader(&mut env, 101 * USD);
     let w = env.open(&winner.pubkey(), &winner, true, 100 * USD, 10).unwrap();
-    env.svm.airdrop(&queue_pda(0), 1_000_000).unwrap(); // griefer pre-funds slot 0 (rent-exempt minimum for an empty account)
+    env.svm.airdrop(&queue_pda(w, 0), 1_000_000).unwrap(); // griefer pre-funds slot 0 (rent-exempt minimum for an empty account)
     env.warp(5);
     env.set_price(60_600.0, env.now());
     env.close(w, &winner.pubkey(), &winner).unwrap();
@@ -815,4 +815,17 @@ fn only_the_upgrade_authority_initializes() {
     };
     let tx = Transaction::new(&[&attacker], Message::new(&[i], Some(&attacker.pubkey())), svm.latest_blockhash());
     assert!(format!("{:?}", svm.send_transaction(tx).unwrap_err().meta.logs).contains("NotAdmin"));
+}
+
+#[test]
+fn concurrent_opens_by_different_traders_do_not_collide() {
+    let mut env = setup();
+    env.fund_pool(10_000 * USD);
+    let alice = trader(&mut env, 50 * USD);
+    let bob = trader(&mut env, 50 * USD);
+    // Both built against the same global counter; with per-user seeds both land.
+    let a = env.open(&alice.pubkey(), &alice, true, 10 * USD, 10).unwrap();
+    let b = env.open(&bob.pubkey(), &bob, false, 10 * USD, 10).unwrap();
+    assert_ne!(env.positions[&a], env.positions[&b]);
+    assert_eq!(env.config().next_position_id, 2);
 }

@@ -376,10 +376,13 @@ pub mod tradrbot_solana {
         cfg.total_margin = add(cfg.total_margin, p.margin)?;
         let id = cfg.next_position_id;
         cfg.next_position_id = add(id, 1)?;
+        let nonce = u.position_nonce;
+        u.position_nonce = add(nonce, 1)?;
 
         let pos = &mut ctx.accounts.position;
         pos.id = id;
         pos.owner = u.owner;
+        pos.nonce = nonce;
         pos.market = m.id;
         pos.is_long = p.is_long;
         pos.leverage = p.leverage;
@@ -413,7 +416,7 @@ pub mod tradrbot_solana {
         }
         let payer = ctx.accounts.executor.to_account_info();
         let sys = ctx.accounts.system_program.to_account_info();
-        let mut slots = QueueSlots { slots: ctx.remaining_accounts.iter().collect(), payer: &payer, system_program: &sys, program_id: ctx.program_id, used: 0 };
+        let mut slots = QueueSlots { position_id: ctx.accounts.position.id, slots: ctx.remaining_accounts.iter().collect(), payer: &payer, system_program: &sys, program_id: ctx.program_id, used: 0 };
         let a = &mut *ctx.accounts;
         close_at(&mut a.config, &mut a.market, &mut a.user_account, &a.position, price, now, &mut slots)
     }
@@ -436,7 +439,7 @@ pub mod tradrbot_solana {
         require!(publish_time >= ctx.accounts.position.opened_at, ErrorCode::PriceTooOld);
         let payer = ctx.accounts.owner.to_account_info();
         let sys = ctx.accounts.system_program.to_account_info();
-        let mut slots = QueueSlots { slots: ctx.remaining_accounts.iter().collect(), payer: &payer, system_program: &sys, program_id: ctx.program_id, used: 0 };
+        let mut slots = QueueSlots { position_id: ctx.accounts.position.id, slots: ctx.remaining_accounts.iter().collect(), payer: &payer, system_program: &sys, program_id: ctx.program_id, used: 0 };
         let a = &mut *ctx.accounts;
         close_at(&mut a.config, &mut a.market, &mut a.user_account, &a.position, price, now, &mut slots)
     }
@@ -993,7 +996,7 @@ pub struct OpenPosition<'info> {
     pub session: Option<Account<'info, Session>>,
     #[account(
         init, payer = executor, space = 8 + Position::INIT_SPACE,
-        seeds = [SEED_POSITION, &config.next_position_id.to_le_bytes()], bump,
+        seeds = [SEED_POSITION, p.user.as_ref(), &user_account.position_nonce.to_le_bytes()], bump,
     )]
     pub position: Box<Account<'info, Position>>,
     /// CHECK: parsed and validated by `oracle::market_price`.
@@ -1014,7 +1017,7 @@ pub struct ClosePosition<'info> {
     pub user_account: Account<'info, UserAccount>,
     #[account(seeds = [SEED_SESSION, position.owner.as_ref(), authority.key().as_ref()], bump = session.bump)]
     pub session: Option<Account<'info, Session>>,
-    #[account(mut, close = rent_payer, seeds = [SEED_POSITION, &position.id.to_le_bytes()], bump = position.bump)]
+    #[account(mut, close = rent_payer, seeds = [SEED_POSITION, position.owner.as_ref(), &position.nonce.to_le_bytes()], bump = position.bump)]
     pub position: Box<Account<'info, Position>>,
     /// CHECK: receives the position's rent back; must be who paid it.
     #[account(mut, address = position.rent_payer)]
@@ -1022,7 +1025,7 @@ pub struct ClosePosition<'info> {
     /// CHECK: parsed and validated by `oracle::settlement_price`.
     pub price_update: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
-    // remaining accounts: up to two free queue slots ["queue", tail] and ["queue", tail + 1], used only if the
+    // remaining accounts: the position's two queue slots ["queue", position id, 0] and [.., 1], used only if the
     // pool can't pay the win in full.
 }
 
@@ -1036,7 +1039,7 @@ pub struct EscapeClose<'info> {
     pub market: Box<Account<'info, Market>>,
     #[account(mut, seeds = [SEED_USER, position.owner.as_ref()], bump = user_account.bump)]
     pub user_account: Account<'info, UserAccount>,
-    #[account(mut, close = rent_payer, seeds = [SEED_POSITION, &position.id.to_le_bytes()], bump = position.bump)]
+    #[account(mut, close = rent_payer, seeds = [SEED_POSITION, position.owner.as_ref(), &position.nonce.to_le_bytes()], bump = position.bump)]
     pub position: Box<Account<'info, Position>>,
     /// CHECK: receives the position's rent back.
     #[account(mut, address = position.rent_payer)]
@@ -1063,7 +1066,7 @@ pub struct Liquidate<'info> {
     pub market: Box<Account<'info, Market>>,
     #[account(mut, seeds = [SEED_USER, position.owner.as_ref()], bump = user_account.bump)]
     pub user_account: Account<'info, UserAccount>,
-    #[account(mut, close = rent_payer, seeds = [SEED_POSITION, &position.id.to_le_bytes()], bump = position.bump)]
+    #[account(mut, close = rent_payer, seeds = [SEED_POSITION, position.owner.as_ref(), &position.nonce.to_le_bytes()], bump = position.bump)]
     pub position: Box<Account<'info, Position>>,
     /// CHECK: receives the position's rent back.
     #[account(mut, address = position.rent_payer)]

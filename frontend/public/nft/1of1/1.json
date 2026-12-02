@@ -1,0 +1,14 @@
+{
+  "name": "TradrBot 1/1 #1 · Obsidian",
+  "description": "A one-of-one TradrBot with traits no season bot can roll: an obsidian head with glowing eyes, dressed for the opening bell. The face of TradrBot.",
+  "image": "https://tradrbot.com/nft/1of1/1.png",
+  "external_url": "https://tradrbot.com",
+  "attributes": [
+    { "trait_type": "Edition", "value": "1/1" },
+    { "trait_type": "Head", "value": "Obsidian" },
+    { "trait_type": "Eyes", "value": "Glowing" },
+    { "trait_type": "Hair", "value": "Messy Brown" },
+    { "trait_type": "Outfit", "value": "Ivory Dinner Jacket" },
+    { "trait_type": "Background", "value": "Beige" }
+  ]
+}

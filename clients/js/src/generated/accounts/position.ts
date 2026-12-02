@@ -61,6 +61,7 @@ export type Position = {
   discriminator: ReadonlyUint8Array;
   id: bigint;
   owner: Address;
+  nonce: bigint;
   market: number;
   isLong: boolean;
   leverage: number;
@@ -76,6 +77,7 @@ export type Position = {
 export type PositionArgs = {
   id: number | bigint;
   owner: Address;
+  nonce: number | bigint;
   market: number;
   isLong: boolean;
   leverage: number;
@@ -95,6 +97,7 @@ export function getPositionEncoder(): FixedSizeEncoder<PositionArgs> {
       ["discriminator", fixEncoderSize(getBytesEncoder(), 8)],
       ["id", getU64Encoder()],
       ["owner", getAddressEncoder()],
+      ["nonce", getU64Encoder()],
       ["market", getU32Encoder()],
       ["isLong", getBooleanEncoder()],
       ["leverage", getU16Encoder()],
@@ -116,6 +119,7 @@ export function getPositionDecoder(): FixedSizeDecoder<Position> {
     ["discriminator", fixDecoderSize(getBytesDecoder(), 8)],
     ["id", getU64Decoder()],
     ["owner", getAddressDecoder()],
+    ["nonce", getU64Decoder()],
     ["market", getU32Decoder()],
     ["isLong", getBooleanDecoder()],
     ["leverage", getU16Decoder()],
@@ -188,5 +192,5 @@ export async function fetchAllMaybePosition(
 }
 
 export function getPositionSize(): number {
-  return 123;
+  return 131;
 }

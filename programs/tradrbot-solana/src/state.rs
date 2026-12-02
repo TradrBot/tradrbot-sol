@@ -134,6 +134,7 @@ pub struct UserAccount {
     pub activated: bool,
     pub session_epoch: u64, // bumping it kills every session key at once
     pub rewarded_round: u64, // last points-rewards round that paid this wallet
+    pub position_nonce: u64, // seeds this wallet's next position: no global counter for concurrent opens to race on
     pub bump: u8,
 }
 
@@ -152,8 +153,9 @@ pub struct Session {
 #[account]
 #[derive(InitSpace)]
 pub struct Position {
-    pub id: u64,
+    pub id: u64, // global, for display and events
     pub owner: Pubkey,
+    pub nonce: u64, // PDA seed: ["position", owner, nonce]
     pub market: u32,
     pub is_long: bool,
     pub leverage: u16,
@@ -169,7 +171,7 @@ pub struct Position {
 #[account]
 #[derive(InitSpace)]
 pub struct QueueEntry {
-    pub index: u64,
+    pub index: u64, // FIFO order; the PDA is ["queue", position id, slot] so concurrent closes never collide
     pub user: Pubkey,
     pub amount: u64,
     pub rent_payer: Pubkey,

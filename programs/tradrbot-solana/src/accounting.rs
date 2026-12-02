@@ -42,8 +42,9 @@ pub fn credit(cfg: &mut Config, user: &mut UserAccount, amount: u64) -> Result<(
     Ok(())
 }
 
-/// Where new queue entries go: the next free indices, created on demand with the relayer paying rent.
+/// Where a close's queue entries go: up to two PDAs ["queue", position id, 0|1], created on demand (rent from `payer`).
 pub struct QueueSlots<'a, 'info> {
+    pub position_id: u64,
     pub slots: Vec<&'a AccountInfo<'info>>,
     pub payer: &'a AccountInfo<'info>,
     pub system_program: &'a AccountInfo<'info>,
@@ -54,15 +55,17 @@ pub struct QueueSlots<'a, 'info> {
 impl<'a, 'info> QueueSlots<'a, 'info> {
     fn enqueue(&mut self, cfg: &mut Config, user: Pubkey, amount: u64, queued_of_user: Option<&mut UserAccount>) -> Result<()> {
         let index = cfg.queue_tail;
+        let k = [self.used as u8];
         let slot = *self.slots.get(self.used).ok_or(error!(ErrorCode::BadQueueAccounts))?;
         self.used += 1;
-        let (expected, bump) = Pubkey::find_program_address(&[SEED_QUEUE, &index.to_le_bytes()], self.program_id);
+        let pid = self.position_id.to_le_bytes();
+        let (expected, bump) = Pubkey::find_program_address(&[SEED_QUEUE, &pid, &k], self.program_id);
         require_keys_eq!(slot.key(), expected, ErrorCode::BadQueueAccounts);
         require!(slot.data_is_empty() && *slot.owner == system_program::ID, ErrorCode::BadQueueAccounts);
 
         let space = 8 + QueueEntry::INIT_SPACE;
         let rent = Rent::get()?.minimum_balance(space);
-        let seeds: &[&[u8]] = &[SEED_QUEUE, &index.to_le_bytes(), &[bump]];
+        let seeds: &[&[u8]] = &[SEED_QUEUE, &pid, &k, &[bump]];
         let signer: &[&[&[u8]]] = &[seeds];
         let sys = self.system_program.key();
         if slot.lamports() == 0 {

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Solana">
+  <defs>
+    <linearGradient id="sol" x1="14" y1="84" x2="82" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9945FF"/>
+      <stop offset="1" stop-color="#14F195"/>
+    </linearGradient>
+  </defs>
+  <rect width="96" height="96" rx="22" fill="#0b0b0c"/>
+  <g fill="url(#sol)">
+    <path d="M30 26h46l-10 10H20z"/>
+    <path d="M20 43h46l10 10H30z"/>
+    <path d="M30 60h46l-10 10H20z"/>
+  </g>
+</svg>

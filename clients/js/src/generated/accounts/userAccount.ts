@@ -59,6 +59,7 @@ export type UserAccount = {
   activated: boolean;
   sessionEpoch: bigint;
   rewardedRound: bigint;
+  positionNonce: bigint;
   bump: number;
 };
 
@@ -69,6 +70,7 @@ export type UserAccountArgs = {
   activated: boolean;
   sessionEpoch: number | bigint;
   rewardedRound: number | bigint;
+  positionNonce: number | bigint;
   bump: number;
 };
 
@@ -83,6 +85,7 @@ export function getUserAccountEncoder(): FixedSizeEncoder<UserAccountArgs> {
       ["activated", getBooleanEncoder()],
       ["sessionEpoch", getU64Encoder()],
       ["rewardedRound", getU64Encoder()],
+      ["positionNonce", getU64Encoder()],
       ["bump", getU8Encoder()],
     ]),
     (value) => ({ ...value, discriminator: USER_ACCOUNT_DISCRIMINATOR }),
@@ -99,6 +102,7 @@ export function getUserAccountDecoder(): FixedSizeDecoder<UserAccount> {
     ["activated", getBooleanDecoder()],
     ["sessionEpoch", getU64Decoder()],
     ["rewardedRound", getU64Decoder()],
+    ["positionNonce", getU64Decoder()],
     ["bump", getU8Decoder()],
   ]);
 }
@@ -165,5 +169,5 @@ export async function fetchAllMaybeUserAccount(
 }
 
 export function getUserAccountSize(): number {
-  return 74;
+  return 82;
 }

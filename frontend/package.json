@@ -1,0 +1,47 @@
+{
+  "name": "tradrbot-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
+    "test": "vitest run",
+    "check": "bun run lint && bun run test && bun run build"
+  },
+  "dependencies": {
+    "@solana-program/token": "0.9.0",
+    "@solana/kit": "5.5.1",
+    "@solana/sysvars": "5.5.1",
+    "@solana/webcrypto-ed25519-polyfill": "5.5.1",
+    "@tanstack/react-query": "^5",
+    "@tanstack/react-router": "^1.170.0",
+    "@wallet-standard/app": "1.1.1",
+    "lucide-react": "^0.475.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.19.0",
+    "@vitejs/plugin-react": "^6.0.5",
+    "autoprefixer": "^10.4.20",
+    "eslint": "^9.19.0",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^5.0.0",
+    "globals": "^15.14.0",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "tailwindcss-animate": "^1.0.7",
+    "vite": "^8.2.0",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "overrides": {
+    "postcss-selector-parser": "7.1.6"
+  }
+}
