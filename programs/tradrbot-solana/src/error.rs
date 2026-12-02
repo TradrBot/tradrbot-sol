@@ -68,6 +68,8 @@ pub enum ErrorCode {
     AlreadyPaid,
     #[msg("Over the round budget")]
     OverBudget,
+    #[msg("Deposit first: the account is not activated")]
+    NotActivated,
     #[msg("Math overflow")]
     MathOverflow,
 }

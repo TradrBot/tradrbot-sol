@@ -298,11 +298,7 @@ pub mod tradrbot_solana {
         let now = Clock::get()?.unix_timestamp;
         require!(expiry > now && expiry <= now + SESSION_MAX_DURATION, ErrorCode::InvalidExpiry);
         require_keys_neq!(key, Pubkey::default(), ErrorCode::InvalidSigner);
-        let u = &mut ctx.accounts.user_account;
-        if u.owner == Pubkey::default() {
-            u.owner = ctx.accounts.user.key();
-            u.bump = ctx.bumps.user_account;
-        }
+        let u = &ctx.accounts.user_account;
         let s = &mut ctx.accounts.session;
         s.user = ctx.accounts.user.key();
         s.key = key;
@@ -431,8 +427,9 @@ pub mod tradrbot_solana {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &ctx.accounts.config;
         require!(now > cfg.last_executor_activity + cfg.limits.escape_delay as i64, ErrorCode::EscapeNotActive);
-        let (price, _, confident) = oracle::settlement_price(&ctx.accounts.market, &ctx.accounts.price_update, now)?;
+        let (price, publish_time, confident) = oracle::settlement_price(&ctx.accounts.market, &ctx.accounts.price_update, now)?;
         require!(confident, ErrorCode::PriceUncertain);
+        require!(publish_time >= ctx.accounts.position.opened_at, ErrorCode::PriceTooOld);
         let payer = ctx.accounts.owner.to_account_info();
         let sys = ctx.accounts.system_program.to_account_info();
         let mut slots = QueueSlots { slots: ctx.remaining_accounts.iter().collect(), payer: &payer, system_program: &sys, program_id: ctx.program_id, used: 0 };
@@ -447,8 +444,10 @@ pub mod tradrbot_solana {
         let now = Clock::get()?.unix_timestamp;
         let m = &mut ctx.accounts.market;
         let pos = &ctx.accounts.position;
-        let (price, _, confident) = oracle::settlement_price(m, &ctx.accounts.price_update, now)?;
+        let (price, publish_time, confident) = oracle::settlement_price(m, &ctx.accounts.price_update, now)?;
         require!(confident, ErrorCode::PriceUncertain);
+        // Any genuine Pyth print within max_age is accepted, so it must not predate the position.
+        require!(publish_time >= pos.opened_at, ErrorCode::PriceTooOld);
         let buffer = math::liq_buffer(pos.liq_buffer_bps, m.config.liq_buffer_bps, pos.leverage);
         require!(math::is_liquidatable(pos.entry_price, pos.leverage as u128, buffer, pos.is_long, price)?, ErrorCode::NotLiquidatable);
 
@@ -940,7 +939,8 @@ pub struct RegisterSession<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
     pub user: Signer<'info>,
-    #[account(init_if_needed, payer = payer, space = 8 + UserAccount::INIT_SPACE, seeds = [SEED_USER, user.key().as_ref()], bump)]
+    // Only activated wallets (a first deposit paid the fee) can make the fee payer fund a session's rent.
+    #[account(seeds = [SEED_USER, user.key().as_ref()], bump = user_account.bump, constraint = user_account.activated @ ErrorCode::NotActivated)]
     pub user_account: Account<'info, UserAccount>,
     #[account(init_if_needed, payer = payer, space = 8 + Session::INIT_SPACE, seeds = [SEED_SESSION, user.key().as_ref(), key.as_ref()], bump)]
     pub session: Account<'info, Session>,

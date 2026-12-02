@@ -5,7 +5,7 @@ use crate::error::ErrorCode;
 use crate::events::*;
 use crate::state::{Config, QueueEntry, UserAccount};
 use anchor_lang::prelude::*;
-use anchor_lang::system_program::{create_account, CreateAccount};
+use anchor_lang::system_program::{self, create_account, CreateAccount};
 use anchor_lang::Discriminator;
 
 pub fn add(a: u64, b: u64) -> Result<u64> {
@@ -58,21 +58,24 @@ impl<'a, 'info> QueueSlots<'a, 'info> {
         self.used += 1;
         let (expected, bump) = Pubkey::find_program_address(&[SEED_QUEUE, &index.to_le_bytes()], self.program_id);
         require_keys_eq!(slot.key(), expected, ErrorCode::BadQueueAccounts);
-        require!(slot.data_is_empty() && slot.lamports() == 0, ErrorCode::BadQueueAccounts);
+        require!(slot.data_is_empty() && *slot.owner == system_program::ID, ErrorCode::BadQueueAccounts);
 
         let space = 8 + QueueEntry::INIT_SPACE;
-        let lamports = Rent::get()?.minimum_balance(space);
+        let rent = Rent::get()?.minimum_balance(space);
         let seeds: &[&[u8]] = &[SEED_QUEUE, &index.to_le_bytes(), &[bump]];
-        create_account(
-            CpiContext::new_with_signer(
-                self.system_program.key(),
-                CreateAccount { from: self.payer.clone(), to: slot.clone() },
-                &[seeds],
-            ),
-            lamports,
-            space as u64,
-            self.program_id,
-        )?;
+        let signer: &[&[&[u8]]] = &[seeds];
+        let sys = self.system_program.key();
+        if slot.lamports() == 0 {
+            create_account(CpiContext::new_with_signer(sys, CreateAccount { from: self.payer.clone(), to: slot.clone() }, signer), rent, space as u64, self.program_id)?;
+        } else {
+            // Someone sent lamports to the next slot's address to block the queue: top it up, then allocate + assign.
+            let top_up = rent.saturating_sub(slot.lamports());
+            if top_up > 0 {
+                system_program::transfer(CpiContext::new(sys, system_program::Transfer { from: self.payer.clone(), to: slot.clone() }), top_up)?;
+            }
+            system_program::allocate(CpiContext::new_with_signer(sys, system_program::Allocate { account_to_allocate: slot.clone() }, signer), space as u64)?;
+            system_program::assign(CpiContext::new_with_signer(sys, system_program::Assign { account_to_assign: slot.clone() }, signer), self.program_id)?;
+        }
         let entry = QueueEntry { index, user, amount, rent_payer: self.payer.key(), bump };
         let mut data = slot.try_borrow_mut_data()?;
         data[..8].copy_from_slice(QueueEntry::DISCRIMINATOR);

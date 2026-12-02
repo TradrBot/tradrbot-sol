@@ -693,3 +693,44 @@ fn points_rewards_round() {
     assert_eq!((c.round, c.rewards_pool, c.round_open), (2, 200_000, false));
     env.assert_solvent_books();
 }
+
+// ---------------------------------------------------------------- attacks found in review
+
+#[test]
+fn liquidation_cannot_use_a_print_from_before_the_open() {
+    let mut env = setup();
+    env.fund_pool(1_000 * USD);
+    let alice = trader(&mut env, 21 * USD);
+    let t = env.now();
+    // A genuine but older print (still within max_age) far below the entry.
+    env.set_price(59_000.0, t - 5);
+    let old = env.svm.get_account(&env.price).unwrap();
+    env.set_price(60_000.0, t);
+    let id = env.open(&alice.pubkey(), &alice, true, 20 * USD, 100).unwrap();
+    env.svm.set_account(env.price, old).unwrap();
+    let keeper = env.relayer.insecure_clone();
+    assert!(env.liquidate(id, &alice.pubkey(), &keeper).unwrap_err().contains("PriceTooOld"));
+}
+
+#[test]
+fn lamports_sent_to_the_next_queue_slot_do_not_block_closes() {
+    let mut env = setup(); // empty pool: the win must be queued
+    let winner = trader(&mut env, 101 * USD);
+    let w = env.open(&winner.pubkey(), &winner, true, 100 * USD, 10).unwrap();
+    env.svm.airdrop(&queue_pda(0), 1_000_000).unwrap(); // griefer pre-funds slot 0 (rent-exempt minimum for an empty account)
+    env.warp(5);
+    env.set_price(60_600.0, env.now());
+    env.close(w, &winner.pubkey(), &winner).unwrap();
+    assert_eq!(env.config().queue_tail, 2);
+    assert!(env.user(&winner.pubkey()).queued > 0);
+}
+
+#[test]
+fn sessions_need_a_deposit_first() {
+    let mut env = setup();
+    let fresh = Keypair::new();
+    let key = Keypair::new();
+    assert!(env.register_session(&fresh, &key.pubkey(), T0 + 3_600).is_err());
+    env.deposit(&fresh, 11 * USD).unwrap();
+    env.register_session(&fresh, &key.pubkey(), T0 + 3_600).unwrap();
+}

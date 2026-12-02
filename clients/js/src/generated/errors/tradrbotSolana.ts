@@ -80,8 +80,10 @@ export const TRADRBOT_SOLANA_ERROR__ROUND_STATE = 0x178e; // 6030
 export const TRADRBOT_SOLANA_ERROR__ALREADY_PAID = 0x178f; // 6031
 /** OverBudget: Over the round budget */
 export const TRADRBOT_SOLANA_ERROR__OVER_BUDGET = 0x1790; // 6032
+/** NotActivated: Deposit first: the account is not activated */
+export const TRADRBOT_SOLANA_ERROR__NOT_ACTIVATED = 0x1791; // 6033
 /** MathOverflow: Math overflow */
-export const TRADRBOT_SOLANA_ERROR__MATH_OVERFLOW = 0x1791; // 6033
+export const TRADRBOT_SOLANA_ERROR__MATH_OVERFLOW = 0x1792; // 6034
 
 export type TradrbotSolanaError =
   | typeof TRADRBOT_SOLANA_ERROR__ALREADY_PAID
@@ -99,6 +101,7 @@ export type TradrbotSolanaError =
   | typeof TRADRBOT_SOLANA_ERROR__MARKET_IS_RETIRED
   | typeof TRADRBOT_SOLANA_ERROR__MARKET_NOT_LISTED
   | typeof TRADRBOT_SOLANA_ERROR__MATH_OVERFLOW
+  | typeof TRADRBOT_SOLANA_ERROR__NOT_ACTIVATED
   | typeof TRADRBOT_SOLANA_ERROR__NOT_ADMIN
   | typeof TRADRBOT_SOLANA_ERROR__NOT_AGENT_REGISTRAR
   | typeof TRADRBOT_SOLANA_ERROR__NOT_EXECUTOR
@@ -138,6 +141,7 @@ if (process.env.NODE_ENV !== "production") {
     [TRADRBOT_SOLANA_ERROR__MARKET_IS_RETIRED]: `Market is retired`,
     [TRADRBOT_SOLANA_ERROR__MARKET_NOT_LISTED]: `Market not listed`,
     [TRADRBOT_SOLANA_ERROR__MATH_OVERFLOW]: `Math overflow`,
+    [TRADRBOT_SOLANA_ERROR__NOT_ACTIVATED]: `Deposit first: the account is not activated`,
     [TRADRBOT_SOLANA_ERROR__NOT_ADMIN]: `Not the admin`,
     [TRADRBOT_SOLANA_ERROR__NOT_AGENT_REGISTRAR]: `Not the agent registrar`,
     [TRADRBOT_SOLANA_ERROR__NOT_EXECUTOR]: `Not the executor (relayer)`,

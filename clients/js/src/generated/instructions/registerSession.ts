@@ -75,7 +75,7 @@ export type RegisterSessionInstruction<
         ? ReadonlySignerAccount<TAccountUser> & AccountSignerMeta<TAccountUser>
         : TAccountUser,
       TAccountUserAccount extends string
-        ? WritableAccount<TAccountUserAccount>
+        ? ReadonlyAccount<TAccountUserAccount>
         : TAccountUserAccount,
       TAccountSession extends string
         ? WritableAccount<TAccountSession>
@@ -177,7 +177,7 @@ export async function getRegisterSessionInstructionAsync<
   const originalAccounts = {
     payer: { value: input.payer ?? null, isWritable: true },
     user: { value: input.user ?? null, isWritable: false },
-    userAccount: { value: input.userAccount ?? null, isWritable: true },
+    userAccount: { value: input.userAccount ?? null, isWritable: false },
     session: { value: input.session ?? null, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
   };
@@ -277,7 +277,7 @@ export function getRegisterSessionInstruction<
   const originalAccounts = {
     payer: { value: input.payer ?? null, isWritable: true },
     user: { value: input.user ?? null, isWritable: false },
-    userAccount: { value: input.userAccount ?? null, isWritable: true },
+    userAccount: { value: input.userAccount ?? null, isWritable: false },
     session: { value: input.session ?? null, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
   };
