@@ -1009,3 +1009,16 @@ fn rotating_the_signer_retires_its_prints() {
     set_oracle_signer(&mut env, Pubkey::default());
     assert!(env.open(&alice.pubkey(), &alice, true, 100 * USD, 100).unwrap_err().contains("OracleSignerNotSet"));
 }
+
+#[test]
+fn message_matches_the_backend() {
+    // Same vector as backend/test/fair-oracle.test.ts: the bytes the fair oracle signs are the bytes the program checks.
+    let mut feed = [0u8; 32];
+    let hex = "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43";
+    for i in 0..32 {
+        feed[i] = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap();
+    }
+    let m = PriceMessage { feed_id: feed, price: 6_000_000_000_000, conf: 600_000_000, expo: -8, publish_time: 1_800_000_000 };
+    let got: String = signed_price_message(&m).iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(got, "5452414452424f545f50524943455f5631e9c0b82d447114cf56281e75ae8f59ce3d06c08af0e3740c06b9ac1c4393f56ae62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b430060defb740500000046c32300000000f8ffffff00d2496b00000000");
+}
