@@ -19,7 +19,7 @@ import {
   setTransactionMessageLifetimeUsingBlockhash,
 } from "@solana/kit";
 import { fetchSysvarClock } from "@solana/sysvars";
-import { findAssociatedTokenPda, getCreateAssociatedTokenIdempotentInstruction } from "@solana-program/token";
+import { findAssociatedTokenPda } from "@solana-program/token";
 import {
   TRADRBOT_SOLANA_PROGRAM_ADDRESS,
   fetchConfig,
@@ -62,6 +62,7 @@ export const REJECT_MESSAGES = {
   NotPositionOwner: "This position belongs to another wallet.", PositionLiquidatable: "The position crossed liquidation and will be closed by the liquidator.",
   BelowMinimum: "The amount is below the protocol minimum.", InvalidExpiry: "The session duration is invalid.",
   NotActivated: "Deposit first: one-click trading starts after your first deposit.",
+  NoUsdgAccount: "That wallet has no USDG account yet. Withdraw to a wallet that has held USDG.",
   RateLimited: "Too many requests. Wait a moment.", Timeout: "The relayer took too long. Refresh your account before trying again.",
   Unknown: "The request failed. Try again.",
 };
@@ -266,14 +267,12 @@ export function deposit(config, wallet, amount, onStatus) {
 }
 
 /** Withdraws to `owner`'s USDG account (the wallet's own by default), creating it first if it doesn't exist. */
+// Only to an existing USDG account: the relayer never pays to create one (its owner could close it and keep the rent).
 export function withdraw(config, wallet, amount, onStatus, owner = wallet.user) {
-  return send(config, async (relayer) => {
+  return send(config, async () => {
     const to = await tokenAccount(owner);
-    const exists = (await rpc().getAccountInfo(to, { ...FRESH, encoding: "base64" }).send()).value != null;
-    return [
-      ...(exists ? [] : [getCreateAssociatedTokenIdempotentInstruction({ payer: relayer, ata: to, owner, mint: TRUSTED.collateralMint, tokenProgram: TOKEN_2022 })]),
-      await getWithdrawInstructionAsync({ user: wallet.signer, to, vault: await tokenAccount(await configAddress()), collateralMint: TRUSTED.collateralMint, tokenProgram: TOKEN_2022, amount: toUnits(amount) }),
-    ];
+    if ((await rpc().getAccountInfo(to, { ...FRESH, encoding: "base64" }).send()).value == null) throw new RelayerError("NoUsdgAccount");
+    return [await getWithdrawInstructionAsync({ user: wallet.signer, to, vault: await tokenAccount(await configAddress()), collateralMint: TRUSTED.collateralMint, tokenProgram: TOKEN_2022, amount: toUnits(amount) })];
   }, onStatus);
 }
 
