@@ -16,7 +16,7 @@ import {
   type KeyPairSigner,
   type TransactionSigner,
 } from "@solana/kit";
-import { getSetComputeUnitLimitInstruction, getSetComputeUnitPriceInstruction } from "@solana-program/compute-budget";
+import { COMPUTE_BUDGET_PROGRAM_ADDRESS, getSetComputeUnitLimitInstruction, getSetComputeUnitPriceInstruction } from "@solana-program/compute-budget";
 import { getTransferSolInstruction, SYSTEM_PROGRAM_ADDRESS } from "@solana-program/system";
 import { getCreateAssociatedTokenIdempotentInstruction, TOKEN_2022_PROGRAM_ADDRESS } from "@solana-program/token-2022";
 import {
@@ -26,6 +26,8 @@ import {
   getClosePositionInstruction,
   getDepositInstruction,
   getOpenPositionInstruction,
+  getRevokeAllSessionsInstruction,
+  getRevokeSessionInstruction,
   getSetFeesInstruction,
   getWithdrawInstruction,
   TRADRBOT_SOLANA_PROGRAM_ADDRESS,
@@ -33,6 +35,7 @@ import {
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { MARKETS } from "../src/shared/config.js";
+import { eventAuthority } from "../src/shared/events.js";
 import { priceFeedAccount } from "../src/shared/pyth.js";
 import { auditRelayerSpend, checkTransaction, DEFAULT_LIMITS, Rejected, type PolicyContext } from "../src/relayer/policy.js";
 
@@ -64,6 +67,7 @@ beforeAll(async () => {
     relayer: relayer.address,
     programId: TRADRBOT_SOLANA_PROGRAM_ADDRESS,
     config,
+    eventAuthority: await eventAuthority(),
     collateralMint: mint,
     vault,
     tokenProgram: TOKEN_2022_PROGRAM_ADDRESS,
@@ -73,7 +77,9 @@ beforeAll(async () => {
 });
 
 /** The app's side: build with `feePayer`, sign with everyone except the relayer (a no-op signer for it). */
-async function wire(instructions: Instruction[], feePayer: TransactionSigner = relayerNoopSigner) {
+async function wire(ixs: Instruction[], feePayer: TransactionSigner = relayerNoopSigner) {
+  // Clients must set a compute unit limit: added unless the test sets the budget itself.
+  const instructions = ixs.some((ix) => ix.programAddress === COMPUTE_BUDGET_PROGRAM_ADDRESS) ? ixs : [getSetComputeUnitLimitInstruction({ units: 200_000 }), ...ixs];
   const message = pipe(
     createTransactionMessage({ version: 0 }),
     (m) => setTransactionMessageFeePayerSigner(feePayer, m),
@@ -129,8 +135,10 @@ describe("relayer policy: accepted", () => {
 
   it("an open signed by a session key, with capped compute budget", async () => {
     const v = await checkTransaction(await wire([getSetComputeUnitLimitInstruction({ units: 200_000 }), getSetComputeUnitPriceInstruction({ microLamports: 1_000n }), open()]), ctx);
-    expect(v.trade).toMatchObject({ kind: "open", market, priceAccount, signedAt: 1_700_000_000n, user: user.address });
+    expect(v.trade).toMatchObject({ kind: "open", market, priceAccount, signedAt: 1_700_000_000n, user: user.address, authority: session.address, isLong: true, notional: 100_000_000n });
     expect(v.maxFee).toBe(5_000n * 2n + 200n);
+    // A session key signed: its `user` is not a verified signer, so no wallet limit is charged yet.
+    expect(v.wallets).toEqual([]);
   });
 
   it("a close with its two queue slots and the relayer as rent refund", async () => {
@@ -219,6 +227,36 @@ describe("relayer policy: adversarial", () => {
     expect(await rejection(await wire([getSetComputeUnitLimitInstruction({ units: 400_001 }), open()]))).toBe("ComputeBudget");
     const limit = getSetComputeUnitLimitInstruction({ units: 1_000 });
     expect(await rejection(await wire([limit, limit, open()]))).toBe("ComputeBudget");
+  });
+
+  it("a wallet instruction whose user is not a signer", async () => {
+    const ix = deposit();
+    const unsigned = { ...ix, accounts: ix.accounts.map((a) => (a.address === user.address ? { address: a.address, role: AccountRole.READONLY } : a)) };
+    // Another wallet signs something of its own in the same transaction, so the transaction itself is well signed.
+    const own = getRevokeSessionInstruction({ user: session, session: vault, rentPayer: relayer.address });
+    expect(await rejection(await wire([own, unsigned]))).toBe("MissingSignature");
+  });
+
+  it("revoke_all_sessions (users pay it themselves)", async () => {
+    expect(await rejection(await wire([getRevokeAllSessionsInstruction({ user, userAccount })]))).toBe("Instruction");
+  });
+
+  it("no compute unit limit, or a worst-case fee above the cap", async () => {
+    const noLimit = await wire([getSetComputeUnitPriceInstruction({ microLamports: 1n }), deposit()]);
+    expect(await rejection(noLimit)).toBe("ComputeBudget");
+    const pricey = await wire([getSetComputeUnitLimitInstruction({ units: 400_000 }), getSetComputeUnitPriceInstruction({ microLamports: 50_000n }), deposit()]);
+    ctx = { ...ctx, limits: { ...DEFAULT_LIMITS, maxFee: 29_999n } };
+    try {
+      expect(await rejection(pricey)).toBe("ComputeBudget");
+    } finally {
+      ctx = { ...ctx, limits: DEFAULT_LIMITS };
+    }
+  });
+
+  it("event accounts other than the program's", async () => {
+    const ix = deposit();
+    const forged = { ...ix, accounts: ix.accounts.map((a) => (a.address === ctx.eventAuthority ? { ...a, address: vault } : a)) };
+    expect(await rejection(await wire([forged]))).toBe("Accounts");
   });
 
   it("an oversized transaction", async () => {

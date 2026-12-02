@@ -39,7 +39,6 @@ export async function setupLocalnet() {
   const init = await getInitializeInstructionAsync(
     {
       admin,
-      program: programId(),
       programData,
       collateralMint: mint.address,
       tokenProgram: TOKEN_2022_PROGRAM_ADDRESS,

@@ -6,13 +6,15 @@
  *   - wire size, version, no address lookup tables (every account is visible), at most `maxSigners` signers;
  *   - fee payer = the relayer, and the relayer is the only signer whose signature may be missing; every other
  *     signature must be present and valid;
- *   - instructions: ComputeBudget (unit limit and price, each at most once, capped), create-ATA-idempotent for the
- *     collateral mint paid by its owner, and this program's user instructions. Nothing else.
+ *   - instructions: ComputeBudget (unit limit required, price optional, each once, worst-case fee capped),
+ *     create-ATA-idempotent for the collateral mint paid by its owner, and this program's user instructions (deposit,
+ *     withdraw, register/revoke_session, open/close, create_user_account; never revoke_all_sessions: users pay it).
+ *     Nothing else. A wallet instruction's `user` must be a verified signer.
  *   - the relayer may appear only in the slots the program designs for it: `executor` of open/close (required),
  *     `payer` of deposit/register_session, `rent_payer` (a refund) of close/revoke_session. Never as user, authority,
  *     token account owner, ATA payer, remaining account or anything else;
- *   - fixed accounts (config, mint, vault, token and system programs, the market's canonical price account) are the
- *     expected ones, and no instruction carries extra accounts except close's two queue slots.
+ *   - fixed accounts (config, event authority and program, mint, vault, token and system programs, the market's canonical
+ *     price account) are the expected ones, and no instruction carries extra accounts except close's two queue slots.
  *
  * The verdict carries the lamports the relayer may legitimately spend (fees + the rent of what those instructions can
  * create); the server checks the simulation's inner instructions against it (`auditRelayerSpend`).
@@ -73,14 +75,17 @@ export type PolicyLimits = {
   maxInstructions: number;
   maxCuLimit: number;
   maxCuPrice: bigint; // micro-lamports per CU
+  maxFee: bigint; // lamports: signatures + priority
 };
 
-export const DEFAULT_LIMITS: PolicyLimits = { maxTxBytes: 1232, maxSigners: 3, maxInstructions: 6, maxCuLimit: 400_000, maxCuPrice: 50_000n };
+export const DEFAULT_LIMITS: PolicyLimits = { maxTxBytes: 1232, maxSigners: 3, maxInstructions: 6, maxCuLimit: 400_000, maxCuPrice: 50_000n, maxFee: 40_000n };
 
 export type PolicyContext = {
   relayer: Address;
   programId: Address;
   config: Address;
+  /** The program's `__event_authority` PDA (emit_cpi accounts). */
+  eventAuthority: Address;
   collateralMint: Address;
   vault: Address;
   tokenProgram: Address;
@@ -89,7 +94,13 @@ export type PolicyContext = {
   limits: PolicyLimits;
 };
 
-export type Trade = { kind: "open" | "close"; market: Address; priceAccount: Address; signedAt: bigint; user?: Address };
+/**
+ * The trade's terms, for the checks before posting a price. `user` is open's wallet: only charged once the trade is
+ * known to be valid (the signer may be a session key, so `user` alone proves nothing).
+ */
+export type Trade =
+  | { kind: "open"; market: Address; priceAccount: Address; signedAt: bigint; priceLimit: bigint; user: Address; authority: Address; isLong: boolean; notional: bigint }
+  | { kind: "close"; market: Address; priceAccount: Address; signedAt: bigint; priceLimit: bigint; position: Address };
 
 export type Verdict = {
   messageBytes: ReadonlyUint8Array;
@@ -100,8 +111,10 @@ export type Verdict = {
   signers: Address[];
   /** Program instructions, by name (for limits and logs). */
   kinds: string[];
-  /** Wallets acting in the transaction (deposit/withdraw/session owners, open's `user`). */
+  /** Wallets acting in the transaction as verified signers (deposit/withdraw/session owners, a wallet trading itself). */
   wallets: Address[];
+  /** Session PDAs this transaction registers (each may cost the relayer a session's rent). */
+  sessions: Address[];
   trade?: Trade;
   /** Account sizes the relayer may pay rent for; plus `maxFee` lamports of fees. */
   rentSizes: number[];
@@ -110,7 +123,6 @@ export type Verdict = {
 
 const QUEUE_ENTRY_SIZE = 8 + 8 + 32 + 8 + 32 + 1;
 const LAMPORTS_PER_SIGNATURE = 5_000n;
-const DEFAULT_CU_PER_INSTRUCTION = 200_000n;
 
 /** Slots where the relayer may appear, per instruction; true = it must be there. */
 const RELAYER_SLOTS: Partial<Record<TradrbotSolanaInstruction, Record<string, boolean>>> = {
@@ -118,7 +130,6 @@ const RELAYER_SLOTS: Partial<Record<TradrbotSolanaInstruction, Record<string, bo
   [TradrbotSolanaInstruction.Withdraw]: {},
   [TradrbotSolanaInstruction.RegisterSession]: { payer: false },
   [TradrbotSolanaInstruction.RevokeSession]: { rentPayer: false },
-  [TradrbotSolanaInstruction.RevokeAllSessions]: {},
   [TradrbotSolanaInstruction.CreateUserAccount]: {},
   [TradrbotSolanaInstruction.OpenPosition]: { executor: true },
   [TradrbotSolanaInstruction.ClosePosition]: { executor: true, rentPayer: false },
@@ -166,6 +177,7 @@ export async function checkTransaction(wire: Uint8Array, ctx: PolicyContext): Pr
   const wallets = new Set<Address>();
   const rentSizes: number[] = [];
   const kinds: string[] = [];
+  const sessions: Address[] = [];
   let cuLimit: bigint | undefined;
   let cuPrice: bigint | undefined;
   let trade: Trade | undefined;
@@ -216,7 +228,15 @@ export async function checkTransaction(wire: Uint8Array, ctx: PolicyContext): Pr
     }
     if (extra.some((m) => m.address === ctx.relayer)) reject("RelayerSlot", "the relayer cannot be a remaining account");
     if (named.config && named.config.address !== ctx.config) reject("Accounts", "wrong config account");
+    // emit_cpi accounts (every instruction but create_user_account has them).
+    if ("eventAuthority" in named && (named.eventAuthority?.address !== ctx.eventAuthority || named.program?.address !== ctx.programId)) reject("Accounts", "wrong event accounts");
     if (named.systemProgram && named.systemProgram.address !== SYSTEM_PROGRAM_ADDRESS) reject("Accounts", "wrong system program");
+    // Wallet instructions: the wallet must be a (verified) signer, so nobody can act or spend limits in its name.
+    const signedUser = () => {
+      const user = named.user?.address;
+      if (!user || !signerSet.has(user)) reject("MissingSignature", "the wallet must sign its own instruction");
+      wallets.add(user!);
+    };
     const checkToken = () => {
       if (named.collateralMint?.address !== ctx.collateralMint || named.vault?.address !== ctx.vault || named.tokenProgram?.address !== ctx.tokenProgram) {
         reject("Accounts", "wrong mint, vault or token program");
@@ -226,20 +246,20 @@ export async function checkTransaction(wire: Uint8Array, ctx: PolicyContext): Pr
     switch (parsed.instructionType) {
       case TradrbotSolanaInstruction.Deposit:
         checkToken();
-        wallets.add(parsed.accounts.user.address);
+        signedUser();
         rentSizes.push(getUserAccountSize());
         break;
       case TradrbotSolanaInstruction.Withdraw:
         checkToken();
-        wallets.add(parsed.accounts.user.address);
+        signedUser();
         break;
       case TradrbotSolanaInstruction.RegisterSession:
-        wallets.add(parsed.accounts.user.address);
+        signedUser();
+        sessions.push(parsed.accounts.session.address);
         rentSizes.push(getSessionSize());
         break;
       case TradrbotSolanaInstruction.RevokeSession:
-      case TradrbotSolanaInstruction.RevokeAllSessions:
-        wallets.add(parsed.accounts.user.address);
+        signedUser();
         break;
       case TradrbotSolanaInstruction.CreateUserAccount:
         // `payer` is never the relayer (no slot): the user funds its own empty account.
@@ -253,18 +273,23 @@ export async function checkTransaction(wire: Uint8Array, ctx: PolicyContext): Pr
         const market = parsed.accounts.market.address;
         const priceAccount = ctx.priceAccountOf(market);
         if (!priceAccount || parsed.accounts.priceUpdate.address !== priceAccount) reject("PriceAccount", "use the market's price account from GET /config");
-        const user = isOpen ? (parsed.data as { user: Address }).user : undefined;
-        if (user) wallets.add(user);
-        trade = { kind: isOpen ? "open" : "close", market, priceAccount: priceAccount!, signedAt: parsed.data.signedAt, user };
+        const base = { market, priceAccount: priceAccount!, signedAt: parsed.data.signedAt, priceLimit: parsed.data.priceLimit };
+        if (parsed.instructionType === TradrbotSolanaInstruction.OpenPosition) {
+          const d = parsed.data;
+          const authority = parsed.accounts.authority.address;
+          if (authority === d.user) wallets.add(d.user); // a wallet trading itself is verified; a session key's `user` is not yet
+          trade = { kind: "open", ...base, user: d.user, authority, isLong: d.isLong, notional: d.margin * BigInt(d.leverage) };
+        } else trade = { kind: "close", ...base, position: parsed.accounts.position.address };
         rentSizes.push(...(isOpen ? [getPositionSize()] : [QUEUE_ENTRY_SIZE, QUEUE_ENTRY_SIZE]));
         break;
       }
     }
   }
   if (programIxs === 0) reject("Instructions", "nothing for the program to do");
-
-  const units = cuLimit ?? DEFAULT_CU_PER_INSTRUCTION * BigInt(ixs.length);
-  const maxFee = LAMPORTS_PER_SIGNATURE * BigInt(signerKeys.length) + ((cuPrice ?? 0n) * units + 999_999n) / 1_000_000n;
+  // The relayer pays the priority fee: the limit must be explicit, and the worst case is bounded.
+  if (cuLimit === undefined) return reject("ComputeBudget", "SetComputeUnitLimit is required");
+  const maxFee = LAMPORTS_PER_SIGNATURE * BigInt(signerKeys.length) + ((cuPrice ?? 0n) * cuLimit + 999_999n) / 1_000_000n;
+  if (maxFee > limits.maxFee) reject("ComputeBudget", `fee up to ${maxFee} lamports (max ${limits.maxFee})`);
   return {
     messageBytes: tx.messageBytes,
     signatures: tx.signatures,
@@ -272,6 +297,7 @@ export async function checkTransaction(wire: Uint8Array, ctx: PolicyContext): Pr
     signers,
     kinds,
     wallets: [...wallets],
+    sessions,
     trade,
     rentSizes,
     maxFee,

@@ -16,6 +16,7 @@ import { createHarvester } from "./harvester.js";
 import { createLiquidator } from "./liquidator.js";
 import { createNftMinter, umiFor } from "./nft.js";
 import { createRewards } from "./rewards.js";
+import { createSessionSweeper } from "./sessions.js";
 import { createSizeCapper } from "./sizecap.js";
 
 export async function startKeepers() {
@@ -32,6 +33,7 @@ export async function startKeepers() {
   await liquidator.start();
 
   const tasks = {
+    sessions: createSessionSweeper({ conn, send, perTx: envNumber("SESSION_CLOSES_PER_TX", 4), log: log("sessions") }),
     harvester: createHarvester({ conn, send, maxEntries: envNumber("HARVEST_MAX_ENTRIES", 6), minPay: envBigInt("HARVEST_MIN_PAY", 1_000_000n), log: log("harvest") }),
     sizecap: createSizeCapper({
       conn,
@@ -67,7 +69,7 @@ export async function startKeepers() {
   };
 
   // Each task at its own pace, all on one loop so the wallet sends one transaction at a time.
-  const every: Record<string, number> = { harvester: 15_000, sizecap: envNumber("SIZE_CAP_EVERY_MINUTES", 10) * 60_000, rewards: 60_000, nft: 15_000 };
+  const every: Record<string, number> = { sessions: 10 * 60_000, harvester: 15_000, sizecap: envNumber("SIZE_CAP_EVERY_MINUTES", 10) * 60_000, rewards: 60_000, nft: 15_000 };
   const lastRun: Record<string, number> = {};
   const errors: Record<string, string | null> = {};
   let loopAt = Date.now();

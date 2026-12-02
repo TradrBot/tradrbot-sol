@@ -12,8 +12,9 @@ import { marketName, MARKETS } from "../../shared/config.js";
 import { formatUnits, usd } from "../../shared/http.js";
 import { holdFee, isLiquidatable, liquidationPrice, settle } from "../../shared/math.js";
 import { big, type Db } from "../db.js";
-import type { App } from "../server.js";
+import type { App } from "../app.js";
 import type { Season } from "../season.js";
+import type { Store } from "../store.js";
 import { maxNotionalOf, type ChainReads } from "./chain.js";
 
 const px = (v: bigint) => formatUnits(v, 18);
@@ -23,7 +24,7 @@ const feedOf = (id: number) => MARKETS.find((m) => m.id === id)?.feedId;
 
 type PositionRow = {
   id: string;
-  address: string | null;
+  address: string;
   user: string;
   market: number;
   is_long: boolean;
@@ -31,6 +32,7 @@ type PositionRow = {
   leverage: number;
   notional: string;
   entry_price: string;
+  liq_buffer_bps: number;
   signer: string | null;
   status: string;
   opened_at: string;
@@ -55,7 +57,7 @@ function closeOutcome(i: { margin: bigint; gain: bigint; loss: bigint; winFeeBps
   return { fee, payout: 0n, paidNow: 0n, queued: 0n, returned: i.margin - i.hold - i.loss, pnl: -i.loss - i.hold };
 }
 
-export function coreRoutes(app: App, o: { db: Db; chain: ChainReads; season: Season }) {
+export function coreRoutes(app: App, o: { db: Db; chain: ChainReads; season: Season; store: Store }) {
   const { db, chain } = o;
 
   const userParam = (c: Context): Address | undefined => {
@@ -71,7 +73,7 @@ export function coreRoutes(app: App, o: { db: Db; chain: ChainReads; season: Sea
     const price = m.retired ? m.frozenPrice : chain.markPrice(feedOf(p.market) ?? "");
     if (price === undefined) return undefined;
     const margin = big(p.margin);
-    const pos = { entryPrice: big(p.entry_price), leverage: p.leverage, isLong: p.is_long, liqBufferBps: 0 };
+    const pos = { entryPrice: big(p.entry_price), leverage: p.leverage, isLong: p.is_long, liqBufferBps: p.liq_buffer_bps };
     if (isLiquidatable(pos, m.config.liqBufferBps, price)) {
       return { price, gain: 0n, loss: margin, fee: 0n, payout: 0n, paidNow: 0n, queued: 0n, returned: 0n, pnl: -margin, liquidatable: true };
     }
@@ -139,7 +141,7 @@ export function coreRoutes(app: App, o: { db: Db; chain: ChainReads; season: Sea
           leverage: p.leverage,
           entryPrice: px(big(p.entry_price)),
           markPrice: pre ? px(pre.price) : null,
-          liquidationPrice: m ? px(liquidationPrice({ entryPrice: big(p.entry_price), leverage: p.leverage, isLong: p.is_long, liqBufferBps: 0 }, m.config.liqBufferBps)) : null,
+          liquidationPrice: px(liquidationPrice({ entryPrice: big(p.entry_price), leverage: p.leverage, isLong: p.is_long, liqBufferBps: p.liq_buffer_bps }, m?.config.liqBufferBps ?? 0)),
           liquidatable: pre?.liquidatable ?? null,
           pnl: pre ? usd(pre.pnl) : null,
           openedAt: Number(p.opened_at),
@@ -297,11 +299,12 @@ export function coreRoutes(app: App, o: { db: Db; chain: ChainReads; season: Sea
     if (by !== "pnl" && by !== "volume") return bad(c, "by must be pnl or volume.");
     const limit = Math.min(Math.max(Number(c.req.query("limit") ?? PAGE) || PAGE, 1), 100);
     const { rows } = await db.query(`SELECT * FROM trader WHERE trades > 0 ORDER BY ${by === "pnl" ? "realized_pnl" : "volume"} DESC LIMIT $1`, [limit]);
+    const names = await o.store.usernames(rows.map((t: { address: string }) => t.address));
     return c.json(
       (rows as Record<string, string | number>[]).map((t, i) => ({
         rank: i + 1,
         user: t.address,
-        username: null,
+        username: names.get(t.address as string) ?? null,
         realizedPnl: usd(big(t.realized_pnl as string)),
         volume: usd(big(t.volume as string)),
         trades: Number(t.trades),
@@ -364,12 +367,13 @@ export function coreRoutes(app: App, o: { db: Db; chain: ChainReads; season: Sea
       [kinds ?? null, user, market, cursor, limit + 1],
     );
     const page = (rows as Record<string, string | number | boolean | null>[]).slice(0, limit);
+    const names = await o.store.usernames([...new Set(page.flatMap((r) => (r.user ? [String(r.user)] : [])))]);
     return c.json({
       items: page.map((r) => ({
         id: r.id,
         kind: r.kind,
         user: r.user,
-        username: null,
+        username: r.user ? (names.get(String(r.user)) ?? null) : null,
         market: r.market === null ? null : marketName(Number(r.market)),
         instrumentId: r.market,
         positionId: r.position_id,

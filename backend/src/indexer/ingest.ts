@@ -1,8 +1,11 @@
 /**
  * Ingestion: every successful transaction of the program, oldest first, at `confirmed`. Signatures come from
  * `getSignaturesForAddress` (the backfill and the live path are the same loop, paging back to the last indexed
- * signature); a `logsSubscribe` on the program only wakes the loop up early. Each transaction is applied in one DB
- * transaction together with the cursor, so a crash never half-applies or skips one.
+ * signature); a `logsSubscribe` on the program only wakes the loop up early. Events are the program's emit_cpi inner
+ * instructions (events.ts). Each transaction is applied in one DB transaction together with the cursor and its row in
+ * `processed_tx`, so a crash never half-applies one and a lost cursor (re-walking history) never applies one twice.
+ * A transaction whose events can't be applied is recorded in `skipped_tx` and alerted, never retried forever: one bad
+ * transaction must not stall the index.
  */
 import {
   AccountRole,
@@ -12,7 +15,7 @@ import {
 } from "@solana/kit";
 import { parseTradrbotSolanaInstruction, TradrbotSolanaInstruction } from "@tradrbot/solana-client";
 
-import { eventsFromLogs } from "../shared/events.js";
+import { eventAuthority, eventsFromTransaction, type JsonTransaction } from "../shared/events.js";
 import { safeError, sleep } from "../shared/process.js";
 import type { Connection } from "../shared/solana.js";
 import { applyEvents } from "./apply.js";
@@ -20,17 +23,19 @@ import type { Db } from "./db.js";
 
 const PAGE = 1000;
 
-type JsonTx = {
-  slot: bigint;
+/** Its events can't be applied (a bug or an unexpected state): recorded and skipped, never retried forever. */
+class BadTransaction extends Error {}
+
+type JsonTx = JsonTransaction & {
   blockTime: bigint | null;
-  meta: { err: unknown; logMessages: readonly string[] | null } | null;
+  meta: { err: unknown } | null;
   transaction: { message: { accountKeys: readonly Address[]; instructions: readonly { programIdIndex: number; accounts: readonly number[]; data: string }[] } };
 };
 
-/** Each `open_position` of the transaction, in order: who signed it (wallet or session key) and the position's PDA. */
-export function opensOf(tx: JsonTx, programId: Address): { authority: string; position: string }[] {
+/** Who signed each `open_position` of the transaction (wallet or session key), keyed by the position PDA. */
+export function openSigners(tx: JsonTx, programId: Address): Map<string, string> {
   const keys = tx.transaction.message.accountKeys;
-  const out: { authority: string; position: string }[] = [];
+  const out = new Map<string, string>();
   for (const ix of tx.transaction.message.instructions) {
     if (keys[ix.programIdIndex] !== programId) continue;
     try {
@@ -39,7 +44,7 @@ export function opensOf(tx: JsonTx, programId: Address): { authority: string; po
         accounts: ix.accounts.map((i) => ({ address: keys[i]!, role: AccountRole.READONLY })),
         data: Uint8Array.from(getBase58Encoder().encode(ix.data)),
       });
-      if (parsed.instructionType === TradrbotSolanaInstruction.OpenPosition) out.push({ authority: parsed.accounts.authority.address, position: parsed.accounts.position.address });
+      if (parsed.instructionType === TradrbotSolanaInstruction.OpenPosition) out.set(parsed.accounts.position.address, parsed.accounts.authority.address);
     } catch {
       // not one of ours to read (or malformed: it failed anyway)
     }
@@ -51,7 +56,7 @@ export function startIngest(o: { conn: Connection; db: Db; programId: Address; p
   let wake: (() => void) | undefined;
   let running = true;
   let lastLoopAt = Date.now();
-  const status = { slot: 0n, indexedUntil: 0, signature: "" };
+  const status = { slot: 0n, indexedUntil: 0, signature: "", skipped: 0 };
   const controller = new AbortController();
 
   async function cursor() {
@@ -74,35 +79,50 @@ export function startIngest(o: { conn: Connection; db: Db; programId: Address; p
     return out.reverse();
   }
 
-  async function ingest(sig: { signature: Signature; slot: bigint; err: unknown }, order: number) {
+  /** Applies one transaction (or records it as skipped), with its cursor and `processed_tx` row, atomically. */
+  async function ingest(sig: { signature: Signature; slot: bigint; err: unknown }, order: number, authority: Address) {
     const tx = sig.err
       ? null
       : ((await o.conn.rpc.getTransaction(sig.signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0, encoding: "json" }).send()) as unknown as JsonTx | null);
-    if (!sig.err && !tx) throw new Error(`transaction ${sig.signature} not found yet`);
+    if (!sig.err && !tx) throw new Error(`transaction ${sig.signature} not found yet`); // RPC lag: retried next loop
     const at = BigInt(tx?.blockTime ?? Math.floor(Date.now() / 1000));
-    const client = await o.db.connect();
-    try {
-      await client.query("BEGIN");
-      if (tx && !tx.meta?.err) {
-        const { events, truncated } = eventsFromLogs(tx.meta?.logMessages ?? [], o.programId);
-        if (truncated) o.log(`⚠ logs truncated in ${sig.signature}: some events may be missing`);
-        await applyEvents(client, { signature: sig.signature, at, seqBase: sig.slot * 1_000_000n + BigInt(order) * 1_000n, opens: opensOf(tx, o.programId) }, events);
+    const run = async (apply: boolean, error?: string) => {
+      const client = await o.db.connect();
+      try {
+        await client.query("BEGIN");
+        const fresh = (await client.query(`INSERT INTO processed_tx (signature) VALUES ($1) ON CONFLICT DO NOTHING`, [sig.signature])).rowCount === 1;
+        if (fresh && error) await client.query(`INSERT INTO skipped_tx (signature, error) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [sig.signature, error]);
+        if (fresh && apply && tx && !tx.meta?.err) {
+          const events = eventsFromTransaction(tx, o.programId, authority);
+          await applyEvents(client, { signature: sig.signature, at, seqBase: sig.slot * 1_000_000n + BigInt(order) * 1_000n, openSigners: openSigners(tx, o.programId) }, events).catch((e) => {
+            throw new BadTransaction(safeError(e));
+          });
+        }
+        await client.query(
+          `INSERT INTO cursor (id, signature, slot, block_time) VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE SET signature = $1, slot = $2, block_time = $3`,
+          [sig.signature, sig.slot.toString(), at.toString()],
+        );
+        await client.query("COMMIT");
+      } catch (e) {
+        await client.query("ROLLBACK");
+        throw e;
+      } finally {
+        client.release();
       }
-      await client.query(
-        `INSERT INTO cursor (id, signature, slot, block_time) VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE SET signature = $1, slot = $2, block_time = $3`,
-        [sig.signature, sig.slot.toString(), at.toString()],
-      );
-      await client.query("COMMIT");
-      Object.assign(status, { signature: sig.signature, slot: sig.slot, indexedUntil: Number(at) });
+    };
+    try {
+      await run(true);
     } catch (e) {
-      await client.query("ROLLBACK");
-      throw e;
-    } finally {
-      client.release();
+      if (!(e instanceof BadTransaction)) throw e; // RPC or database trouble: the loop retries
+      status.skipped++;
+      o.log(`⚠ ALERT skipping ${sig.signature}: ${e.message}`);
+      await run(false, e.message);
     }
+    Object.assign(status, { signature: sig.signature, slot: sig.slot, indexedUntil: Number(at) });
   }
 
   async function loop() {
+    const authority = await eventAuthority(o.programId);
     while (running) {
       lastLoopAt = Date.now();
       try {
@@ -112,7 +132,7 @@ export function startIngest(o: { conn: Connection; db: Db; programId: Address; p
         for (const s of sigs) {
           order = s.slot === slot ? order + 1 : 0;
           slot = s.slot;
-          await ingest(s, order);
+          await ingest(s, order, authority);
         }
         // Nothing new: the chain is idle, so the index is current up to now (the rewards keeper waits on this).
         if (!sigs.length) status.indexedUntil = Math.max(status.indexedUntil, Math.floor(Date.now() / 1000) - 2);

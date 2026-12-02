@@ -1,36 +1,29 @@
 /**
  * TradrBot Points, season 1.
- * - GET  /api/points/window?from&to     points per wallet in [from, to): the distributor's input for a round
+ * - GET  /api/points/window?from&to     round points per wallet in [from, to) (volume points only): the
+ *                                       distributor's input for a round
  * - GET  /api/points/liquidation-pool   the liquidation pool: liquidated margin (USD), tier in force, points so far
  * - GET  /api/points/:user              season total and rank, this round (window, pool, estimate), referrals,
  *                                       onboarding/agent bonuses, the wallet's liquidation-pool points, recent closes
- * - POST /api/referrals                 { referee, referrer, issuedAt, signature }: ed25519 `signMessage` of
- *                                       `referralMessage` by the referee, base58 signature. Once, before any trade.
+ * - POST /api/referrals                 { referee, referrer (address or username), issuedAt, signature }: the referee's
+ *                                       `signMessage` of `referralMessage` with the resolved address. Once, before any trade.
  */
-import { getBase58Encoder, getPublicKeyFromAddress, getUtf8Encoder, isAddress, verifySignature, type Address, type SignatureBytes } from "@solana/kit";
+import { isAddress } from "@solana/kit";
 
 import { cluster } from "../../shared/config.js";
-import { clientIp, RateLimiter, usd } from "../../shared/http.js";
+import { RateLimiter, usd } from "../../shared/http.js";
 import { big, type Db } from "../db.js";
-import { FIRST_AGENT_TRADE_POINTS, liquidationPoolStatus, ONBOARDING_POINTS, POINTS, REFERRAL, referralMessage } from "../points.js";
+import { freshIssuedAt, referralMessage, verifyMessage } from "../messages.js";
+import { FIRST_AGENT_TRADE_POINTS, liquidationPoolStatus, ONBOARDING_POINTS, POINTS, REFERRAL } from "../points.js";
 import type { Season } from "../season.js";
-import type { App } from "../server.js";
+import type { Store } from "../store.js";
+import { comingSoon, type Features } from "../features.js";
+import { ipOf, type App } from "../app.js";
 import type { ChainReads } from "./chain.js";
 
 const MAX_WINDOW = 120 * 86_400;
-const MAX_SIGNATURE_AGE = 15 * 60;
 
-export async function verifyMessage(signer: Address, message: string, signature: string): Promise<boolean> {
-  try {
-    const sig = getBase58Encoder().encode(signature);
-    if (sig.length !== 64) return false;
-    return await verifySignature(await getPublicKeyFromAddress(signer), sig as SignatureBytes, getUtf8Encoder().encode(message));
-  } catch {
-    return false;
-  }
-}
-
-export function pointsRoutes(app: App, o: { db: Db; chain: ChainReads; season: Season }) {
+export function pointsRoutes(app: App, o: { db: Db; chain: ChainReads; season: Season; store: Store; features: Features }) {
   const { db } = o;
 
   app.get("/api/points/window", async (c) => {
@@ -39,7 +32,7 @@ export function pointsRoutes(app: App, o: { db: Db; chain: ChainReads; season: S
     if (!/^\d{1,12}$/.test(from) || !/^\d{1,12}$/.test(to) || Number(to) <= Number(from) || Number(to) - Number(from) > MAX_WINDOW) {
       return c.json({ code: "INVALID_REQUEST", message: "from and to are unix seconds, to > from, at most 120 days apart." }, 400);
     }
-    const rows = await o.season.windowPoints(BigInt(from), BigInt(to));
+    const rows = await o.season.roundPoints(BigInt(from), BigInt(to));
     const users = [...rows].map(([user, points]) => ({ user, points: points.toString() })).sort((a, b) => (BigInt(b.points) > BigInt(a.points) ? 1 : -1));
     return c.json({ from: Number(from), to: Number(to), total: users.reduce((s, u) => s + BigInt(u.points), 0n).toString(), users });
   });
@@ -61,7 +54,7 @@ export function pointsRoutes(app: App, o: { db: Db; chain: ChainReads; season: S
   app.get("/api/points/:user", async (c) => {
     const user = c.req.param("user");
     if (!isAddress(user)) return c.json({ code: "INVALID_REQUEST", message: "Invalid wallet address." }, 400);
-    const [standing, cfg, trader, refs, referredBy, recent, bonus, fromReferrals, liquidationPool] = await Promise.all([
+    const [standing, cfg, trader, refs, referredBy, recent, bonus, fromReferrals, liquidationPool, profile] = await Promise.all([
       o.season.standing(user),
       o.chain.config(),
       db.query(`SELECT first_deposit_at, first_agent_trade_at, rewards FROM trader WHERE address = $1`, [user]),
@@ -71,10 +64,11 @@ export function pointsRoutes(app: App, o: { db: Db; chain: ChainReads; season: S
       db.query(`SELECT COALESCE(SUM(bonus_points), 0) AS bonus FROM position WHERE "user" = $1`, [user]),
       o.season.referral(user),
       pool(),
+      o.store.byWallet(user),
     ]);
     const t = trader.rows[0] as { first_deposit_at: string | null; first_agent_trade_at: string | null; rewards: string } | undefined;
     const end = cfg.roundStart + BigInt(cfg.roundLength);
-    const window = await o.season.windowPoints(cfg.roundStart, end);
+    const window = await o.season.roundPoints(cfg.roundStart, end);
     const all = [...window.values()].reduce((s, x) => s + x, 0n);
     const mine = window.get(user) ?? 0n;
     const pot = cfg.roundOpen ? cfg.roundBudget : cfg.rewardsPool;
@@ -95,7 +89,7 @@ export function pointsRoutes(app: App, o: { db: Db; chain: ChainReads; season: S
         sharePct: cfg.rewardsShareBps / 200, // share of the stakers' half of every fee → % of all fees
       },
       referrals: {
-        code: user,
+        code: profile?.username ?? user,
         referredBy: (referredBy.rows[0] as { referrer: string } | undefined)?.referrer ?? null,
         invited: referees.length,
         active: referees.filter((r) => big(r.points) >= REFERRAL.unlockAt).length,
@@ -120,7 +114,8 @@ export function pointsRoutes(app: App, o: { db: Db; chain: ChainReads; season: S
 
   const ipLimit = new RateLimiter(10, 0.2);
   app.post("/api/referrals", async (c) => {
-    if (!ipLimit.allow(clientIp(c.env.incoming))) return c.json({ code: "RATE_LIMITED", message: "Too many attempts. Please wait a minute." }, 429);
+    if (!ipLimit.allow(ipOf(c))) return c.json({ code: "RATE_LIMITED", message: "Too many attempts. Please wait a minute." }, 429);
+    if (!(await o.features.on("referrals"))) return c.json(comingSoon("Invites"), 403);
     let body: Record<string, unknown>;
     try {
       body = (await c.req.json()) as Record<string, unknown>;
@@ -128,23 +123,22 @@ export function pointsRoutes(app: App, o: { db: Db; chain: ChainReads; season: S
       return c.json({ code: "INVALID_REQUEST", message: "Invalid JSON." }, 400);
     }
     const referee = String(body?.referee ?? "");
-    const referrer = String(body?.referrer ?? "").trim();
+    const code = String(body?.referrer ?? "").trim();
     const issuedAt = Number(body?.issuedAt);
-    const signature = String(body?.signature ?? "");
     if (!isAddress(referee)) return c.json({ code: "INVALID_REQUEST", message: "Invalid wallet address." }, 400);
-    // Usernames are not ported yet: the invite code is the referrer's address.
-    if (!isAddress(referrer)) return c.json({ code: "NOT_FOUND", message: "This invite link is not valid." }, 404);
+    // The invite code is the referrer's address or username; the referee signed the resolved address.
+    const referrer = isAddress(code) ? code : (await o.store.byUsername(code.toLowerCase()))?.wallet;
+    if (!referrer) return c.json({ code: "NOT_FOUND", message: "This invite link is not valid." }, 404);
     if (referrer === referee) return c.json({ code: "SELF_REFERRAL", message: "You cannot invite yourself." }, 400);
-    if (!Number.isInteger(issuedAt) || Math.abs(Date.now() / 1000 - issuedAt) > MAX_SIGNATURE_AGE) {
+    if (!freshIssuedAt(issuedAt)) {
       return c.json({ code: "CHALLENGE_EXPIRED", message: "This signature has expired. Please sign again." }, 410);
     }
-    if (!(await verifyMessage(referee, referralMessage(referee, referrer, issuedAt, cluster()), signature))) {
+    if (!(await verifyMessage(referee, referralMessage(referee, referrer, issuedAt, cluster()), body?.signature))) {
       return c.json({ code: "INVALID_SIGNATURE", message: "The signature does not belong to this wallet." }, 401);
     }
     const { rows } = await db.query(`SELECT trades FROM trader WHERE address = $1`, [referee]);
     if (Number(rows[0]?.trades ?? 0) > 0) return c.json({ code: "ALREADY_TRADING", message: "Invites are for new accounts: this wallet has already traded." }, 409);
-    const inserted = await db.query(`INSERT INTO referral (referee, referrer, at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, [referee, referrer, Math.floor(Date.now() / 1000)]);
-    if (!inserted.rowCount) return c.json({ code: "ALREADY_REFERRED", message: "This wallet already accepted an invite." }, 409);
+    if (!(await o.store.setReferrer(referee, referrer))) return c.json({ code: "ALREADY_REFERRED", message: "This wallet already accepted an invite." }, 409);
     o.season.forget();
     return c.json({ referee, referrer });
   });

@@ -1,13 +1,17 @@
 /**
- * The program's Anchor events, decoded from transaction logs. Codecs are built from the IDL (events and their struct
- * types), so a field added on-chain shows up here without code changes; the TS types below name the fields the
- * services read, and a test checks them against the IDL.
+ * The program's Anchor events (`emit_cpi!`): each one is a self-CPI to the program, an inner instruction whose data is
+ * Anchor's EVENT_IX_TAG, the event discriminator and its Borsh fields. Logs are not used (they can be truncated).
+ * Codecs are built from the IDL, so a field added on-chain shows up here without code changes; the TS types below name
+ * the fields the services read, and a test checks them against the IDL.
  *
- * Only `Program data:` lines logged while THIS program is the one executing count: any program can log bytes that
- * look like our events, so the invoke stack in the logs is tracked.
+ * Only inner instructions to THIS program whose first account is its event authority count: the program's event
+ * handler requires that PDA to sign, which only the program itself can do, so nobody else can forge one in a
+ * successful transaction.
  */
 import {
   getAddressDecoder,
+  getBase58Encoder,
+  getProgramDerivedAddress,
   getBooleanDecoder,
   getI64Decoder,
   getStructDecoder,
@@ -19,13 +23,14 @@ import {
   type Address,
   type Decoder,
 } from "@solana/kit";
+import { programId } from "./config.js";
 
 import idl from "../../../target/idl/tradrbot_solana.json" with { type: "json" };
 
 export type ProgramEvents = {
   Deposited: { user: Address; amount: bigint; activationFee: bigint };
   Withdrawn: { user: Address; to: Address; amount: bigint };
-  PositionOpened: { positionId: bigint; user: Address; market: number; isLong: boolean; margin: bigint; leverage: number; entryPrice: bigint; agent: boolean };
+  PositionOpened: { positionId: bigint; position: Address; user: Address; market: number; isLong: boolean; margin: bigint; leverage: number; entryPrice: bigint; liqBufferBps: number; agent: boolean };
   PositionClosed: { positionId: bigint; user: Address; exitPrice: bigint; payout: bigint; loss: bigint; fee: bigint };
   PositionLiquidated: { positionId: bigint; user: Address; price: bigint; margin: bigint; fee: bigint };
   HoldFeeCharged: { positionId: bigint; amount: bigint };
@@ -82,32 +87,41 @@ const decoders = idlEvents.map((e) => ({
   decoder: getStructDecoder(e.fields.map((f) => [camel(f.name), fieldDecoder(f.type)] as [string, Decoder<unknown>])),
 }));
 
-/** Decodes one `Program data:` payload, or undefined if it isn't one of the program's events. */
-export function decodeEvent(bytes: Uint8Array): ProgramEvent | undefined {
-  const d = decoders.find((x) => bytes.length >= 8 && x.discriminator.every((b, i) => bytes[i] === b));
-  if (!d) return undefined;
-  return { name: d.name, data: d.decoder.decode(bytes, 8) } as ProgramEvent;
+/** Anchor's EVENT_IX_TAG_LE (the u64 0x1d9acb512ea545e4 = sha256("anchor:event")[..8], little-endian): what every
+ * `emit_cpi!` instruction starts with. */
+export const EVENT_IX_TAG = Uint8Array.from([0xe4, 0x45, 0xa5, 0x2e, 0x51, 0xcb, 0x9a, 0x1d]);
+
+export const eventAuthority = async (program: Address = programId()) =>
+  (await getProgramDerivedAddress({ programAddress: program, seeds: ["__event_authority"] }))[0];
+
+const startsWith = (bytes: Uint8Array, prefix: Uint8Array, at = 0) => bytes.length >= at + prefix.length && prefix.every((b, i) => bytes[at + i] === b);
+
+/** Decodes one event instruction's data, or undefined if it isn't one of the program's events. */
+export function decodeEventInstruction(data: Uint8Array): ProgramEvent | undefined {
+  if (!startsWith(data, EVENT_IX_TAG)) return undefined;
+  const d = decoders.find((x) => startsWith(data, x.discriminator, 8));
+  return d && ({ name: d.name, data: d.decoder.decode(data, 16) } as ProgramEvent);
 }
 
-/** Events emitted by `programId` in a transaction's logs, in order. `truncated` if the runtime cut the logs. */
-export function eventsFromLogs(logs: readonly string[], programId: string): { events: ProgramEvent[]; truncated: boolean } {
-  const stack: string[] = [];
+/** A transaction as `getTransaction(…, { encoding: "json" })` returns it (only what event decoding reads). */
+export type JsonTransaction = {
+  transaction: { message: { accountKeys: readonly string[] } };
+  meta: {
+    innerInstructions?: readonly { index: number; instructions: readonly { programIdIndex: number; accounts: readonly number[]; data: string }[] }[] | null;
+    loadedAddresses?: { writable: readonly string[]; readonly: readonly string[] } | null;
+  } | null;
+};
+
+/** The program's events in a (successful) transaction, in execution order. */
+export function eventsFromTransaction(tx: JsonTransaction, program: Address, authority: Address): ProgramEvent[] {
+  const loaded = tx.meta?.loadedAddresses;
+  const keys = [...tx.transaction.message.accountKeys, ...(loaded?.writable ?? []), ...(loaded?.readonly ?? [])];
+  const groups = [...(tx.meta?.innerInstructions ?? [])].sort((a, b) => a.index - b.index);
   const events: ProgramEvent[] = [];
-  let truncated = false;
-  for (const line of logs) {
-    const invoke = /^Program (\w+) invoke \[\d+\]$/.exec(line);
-    if (invoke) {
-      stack.push(invoke[1]!);
-      continue;
-    }
-    if (/^Program \w+ (success|failed)/.test(line)) {
-      stack.pop();
-      continue;
-    }
-    if (line === "Log truncated") truncated = true;
-    if (stack.at(-1) !== programId || !line.startsWith("Program data: ")) continue;
-    const ev = decodeEvent(Buffer.from(line.slice("Program data: ".length), "base64"));
+  for (const ix of groups.flatMap((g) => g.instructions)) {
+    if (keys[ix.programIdIndex] !== program || keys[ix.accounts[0] ?? -1] !== authority) continue;
+    const ev = decodeEventInstruction(Uint8Array.from(getBase58Encoder().encode(ix.data)));
     if (ev) events.push(ev);
   }
-  return { events, truncated };
+  return events;
 }

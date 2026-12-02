@@ -11,18 +11,21 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
 import { getBase64Encoder, type Address } from "@solana/kit";
-import { getHeartbeatInstructionAsync, type Market } from "@tradrbot/solana-client";
+import { fetchMaybeUserAccount, findUserAccountPda, getHeartbeatInstructionAsync, type Market } from "@tradrbot/solana-client";
 
-import { cluster, env, envNumber, marketInfo, programId } from "../shared/config.js";
+import { cluster, envNumber, marketInfo, programId } from "../shared/config.js";
 import { clientIp, fail, json, RateLimiter, readBody } from "../shared/http.js";
 import { installProcessHandlers, safeError, startDeadManPing } from "../shared/process.js";
 import { createPythPoster } from "../shared/pyth-poster.js";
 import { priceFeedAccount } from "../shared/pyth.js";
-import { allMarkets, configAddress, connect, createSender, loadKeypair, readConfig } from "../shared/solana.js";
+import { eventAuthority } from "../shared/events.js";
+import { pythToWad } from "../shared/math.js";
+import { allMarkets, configAddress, connect, createSender, loadKeypair, readConfig, sessionsFundedBy } from "../shared/solana.js";
 import { marketPriceFeed } from "../prices/hermes.js";
 import { createFaucet, FaucetError } from "./faucet.js";
 import { heartbeatPlan } from "./heartbeat.js";
-import { DEFAULT_LIMITS, Rejected, type PolicyContext } from "./policy.js";
+import { DailyBudget } from "./guards.js";
+import { DEFAULT_LIMITS, Rejected, type PolicyContext, type Verdict } from "./policy.js";
 import { createRelay } from "./relay.js";
 
 const SESSION_MAX_DURATION = 7 * 24 * 3600;
@@ -59,17 +62,56 @@ export async function startRelayer() {
     ...DEFAULT_LIMITS,
     maxCuLimit: envNumber("RELAYER_MAX_CU_LIMIT", DEFAULT_LIMITS.maxCuLimit),
     maxCuPrice: BigInt(envNumber("RELAYER_MAX_CU_PRICE", Number(DEFAULT_LIMITS.maxCuPrice))),
+    maxFee: BigInt(envNumber("RELAYER_MAX_FEE_LAMPORTS", Number(DEFAULT_LIMITS.maxFee))),
   };
+  const authority = await eventAuthority();
   const policy = (): PolicyContext => ({
     relayer: relayer.address,
     programId: programId(),
     config: configPda,
+    eventAuthority: authority,
     collateralMint: config.collateralMint,
     vault: config.vault,
     tokenProgram,
     priceAccountOf: (m) => markets.get(m)?.priceAccount,
     limits,
   });
+
+  // Limits. Per IP before decoding anything; per signer and per wallet only for verified signers, and for a session
+  // key's wallet only once its trade is known valid: nobody can spend another wallet's budget. The relayer's lamports:
+  // a daily budget per wallet and a global one, charged with each transaction's worst-case fee; relayer-funded
+  // sessions are capped per wallet (live ones) and per day.
+  const ipLimiter = new RateLimiter(envNumber("RELAYER_IP_BURST", 30), envNumber("RELAYER_IP_PER_SECOND", 10));
+  const signerLimiter = new RateLimiter(10, 2);
+  const walletLimiter = new RateLimiter(10, 2);
+  const sessionsPerDay = envNumber("RELAYER_SESSIONS_PER_DAY", 5);
+  const sessionLimiter = new RateLimiter(sessionsPerDay, sessionsPerDay / 86_400);
+  const maxLiveSessions = envNumber("RELAYER_MAX_LIVE_SESSIONS", 2);
+  const walletLamports = new DailyBudget(BigInt(envNumber("RELAYER_WALLET_LAMPORTS_PER_DAY", 5_000_000)));
+  const globalLamports = new DailyBudget(BigInt(envNumber("RELAYER_LAMPORTS_PER_DAY", 2_000_000_000)));
+  const wastedPosts = new RateLimiter(envNumber("RELAYER_WASTED_POSTS_BURST", 5), envNumber("RELAYER_WASTED_POSTS_PER_HOUR", 5) / 3600);
+  const reject = (code: string, message: string): never => {
+    throw new Rejected(code, message);
+  };
+
+  async function admit(wallets: Address[], v: Verdict) {
+    for (const w of wallets) {
+      if (!walletLimiter.allow(w)) reject("RateLimited", "too many transactions for this wallet");
+      // The relayer pays only for activated wallets; a deposit is how a wallet activates.
+      if (!v.kinds.includes("Deposit")) {
+        const [pda] = await findUserAccountPda({ owner: w }, { programAddress: programId() });
+        const account = await fetchMaybeUserAccount(rpc, pda, { commitment: "confirmed" });
+        if (!account.exists || !account.data.activated) reject("NotActivated", "deposit first: the account is not activated");
+      }
+      if (v.sessions.length) {
+        if (![...v.sessions].every(() => sessionLimiter.allow(w))) reject("RateLimited", "too many session keys registered today");
+        const now = BigInt(Math.floor(Date.now() / 1000));
+        const live = (await sessionsFundedBy(rpc, w, relayer.address)).filter((s) => s.data.expiry > now && !v.sessions.includes(s.address));
+        if (live.length + v.sessions.length > maxLiveSessions) reject("TooManySessions", `at most ${maxLiveSessions} live session keys: revoke one first`);
+      }
+      if (!walletLamports.charge(w, v.maxFee)) reject("RateLimited", "this wallet used today's transaction allowance");
+    }
+  }
 
   const feed = marketPriceFeed({ onStatus: (s) => console.log(`[hermes] ${s}`) });
   const poster = createPythPoster({ rpc, rpcUrl: conn.rpcUrl, secret, shard, prices: feed.store, log: (m) => console.log(`[pyth] ${m}`) });
@@ -78,26 +120,39 @@ export async function startRelayer() {
     rpc,
     relayer,
     policy,
+    eventAuthority: authority,
     poster,
-    feedOf: (m) => (markets.get(m)?.data.retired ? undefined : markets.get(m)?.feedId),
-    lastPublishTimeOf: (m) => markets.get(m)?.data.lastPublishTime ?? 0n,
+    marketOf: (address) => {
+      const m = markets.get(address);
+      if (!m) return undefined;
+      const { data } = m;
+      return {
+        feedId: data.retired ? undefined : m.feedId,
+        lastPublishTime: data.lastPublishTime,
+        limits: { retired: data.retired, longOi: data.longOi, shortOi: data.shortOi, longOiCap: data.risk.longOiCap, shortOiCap: data.risk.shortOiCap, liqBufferBps: data.config.liqBufferBps },
+      };
+    },
+    latestPrice: (feedId) => {
+      const u = feed.store.latest(feedId);
+      return u && pythToWad(u.price, u.expo);
+    },
     rentOf: (size) => {
-      if (!rent.has(size)) rent.set(size, rpc.getMinimumBalanceForRentExemption(BigInt(size)).send());
+      if (!rent.has(size)) {
+        const p = rpc.getMinimumBalanceForRentExemption(BigInt(size)).send();
+        rent.set(size, p);
+        p.catch(() => rent.delete(size)); // a failed read is retried, not kept
+      }
       return rent.get(size)!;
     },
+    admit,
+    postAllowed: (w) => wastedPosts.has(w),
+    postWasted: (w) => void wastedPosts.allow(w),
     maxIntentAge: envNumber("RELAYER_MAX_INTENT_AGE", 30),
     futureTolerance: envNumber("RELAYER_FUTURE_TOLERANCE", 2),
     confirmTimeoutMs: envNumber("RELAYER_CONFIRM_TIMEOUT_MS", 60_000),
   });
   const faucet = await createFaucet(conn, config.collateralMint);
   const send = createSender(conn, relayer);
-
-  // Limits: per IP before decoding anything; per signer and per wallet only after signatures verified (nobody can
-  // spend someone else's budget). Sessions cost the relayer rent: a tighter per-wallet budget for registrations.
-  const ipLimiter = new RateLimiter(envNumber("RELAYER_IP_BURST", 30), envNumber("RELAYER_IP_PER_SECOND", 10));
-  const signerLimiter = new RateLimiter(10, 2);
-  const walletLimiter = new RateLimiter(10, 2);
-  const sessionLimiter = new RateLimiter(envNumber("RELAYER_SESSIONS_PER_DAY", 5), envNumber("RELAYER_SESSIONS_PER_DAY", 5) / 86_400);
   let lastSentAt = Date.now();
 
   const rejected = (res: ServerResponse, status: number, code: string, message: string) => json(res, status, { status: "rejected", code, message });
@@ -114,10 +169,7 @@ export async function startRelayer() {
     try {
       const verdict = await relay.check(wire);
       if (!verdict.signers.every((s) => signerLimiter.allow(s))) return rejected(res, 429, "RateLimited", "too many transactions from this key");
-      if (!verdict.wallets.every((w) => walletLimiter.allow(w))) return rejected(res, 429, "RateLimited", "too many transactions for this wallet");
-      if (verdict.kinds.includes("RegisterSession") && !verdict.wallets.every((w) => sessionLimiter.allow(w))) {
-        return rejected(res, 429, "RateLimited", "too many session keys registered today");
-      }
+      if (!globalLamports.charge("all", verdict.maxFee)) return rejected(res, 503, "Busy", "the relayer reached today's budget: try again later");
       const result = await relay.submit(verdict);
       lastSentAt = Date.now();
       console.log(`[tx] ${verdict.kinds.join("+")} ${result.status} ${result.signature}${result.positionId ? ` · position ${result.positionId}` : ""}`);
@@ -137,7 +189,8 @@ export async function startRelayer() {
     const l = config.limits;
     return {
       cluster: cluster(),
-      rpcUrl: env("PUBLIC_RPC_URL", conn.rpcUrl),
+      // Only a public RPC the operator chose: never the relayer's own (it may carry a key).
+      ...(process.env.PUBLIC_RPC_URL ? { rpcUrl: process.env.PUBLIC_RPC_URL } : {}),
       programId: programId(),
       config: configPda,
       relayer: relayer.address,

@@ -26,14 +26,17 @@ import { getSetComputeUnitLimitInstruction, getSetComputeUnitPriceInstruction } 
 import {
   MARKET_DISCRIMINATOR,
   POSITION_DISCRIMINATOR,
+  SESSION_DISCRIMINATOR,
   USER_ACCOUNT_DISCRIMINATOR,
   findConfigPda,
   getMarketDecoder,
   getPositionDecoder,
+  getSessionDecoder,
   getUserAccountDecoder,
   fetchConfig,
   type Market,
   type Position,
+  type Session,
   type UserAccount,
 } from "@tradrbot/solana-client";
 
@@ -79,6 +82,13 @@ export const allPositions = (rpc: Rpc): Promise<{ address: Address; data: Positi
 /** Activated user accounts: `activated` sits after discriminator, owner, balance, queued (8 + 32 + 8 + 8). */
 export const activatedUsers = (rpc: Rpc): Promise<{ address: Address; data: UserAccount }[]> =>
   programAccounts(rpc, USER_ACCOUNT_DISCRIMINATOR, (d) => getUserAccountDecoder().decode(d), [{ offset: 56n, bytes: "2" }]);
+
+/** A wallet's sessions whose rent `rentPayer` paid (Session: 8 | user 32 | key 32 | expiry 8 | epoch 8 | is_agent 1 | rent_payer). */
+export const sessionsFundedBy = (rpc: Rpc, user: Address, rentPayer: Address): Promise<{ address: Address; data: Session }[]> =>
+  programAccounts(rpc, SESSION_DISCRIMINATOR, (d) => getSessionDecoder().decode(d), [
+    { offset: 8n, bytes: user },
+    { offset: 89n, bytes: rentPayer },
+  ]);
 
 export type SendOptions = { computeUnits?: number; microLamportsPerCu?: bigint };
 

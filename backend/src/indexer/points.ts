@@ -77,8 +77,3 @@ export function referralPoints(referrerOf: Map<string, string>, closes: readonly
   }
   return out;
 }
-
-/** What the referee signs (ed25519 `signMessage`, no transaction) to accept an invite. */
-export function referralMessage(referee: string, referrer: string, issuedAt: number, cluster: string) {
-  return ["TradrBot referral", `I was invited by ${referrer}`, `Wallet: ${referee}`, `Issued: ${new Date(issuedAt * 1000).toISOString()}`, `Cluster: ${cluster}`].join("\n");
-}

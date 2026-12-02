@@ -1,17 +1,19 @@
-import { getU64Encoder } from "@solana/kit";
+import { createHash } from "node:crypto";
+
+import { address, getBase58Decoder, getU64Encoder } from "@solana/kit";
 import { TRADRBOT_SOLANA_ERROR__PRICE_TOO_OLD } from "@tradrbot/solana-client";
 import { describe, expect, it } from "vitest";
 
-import { camel, eventsFromLogs, idlEvents, type ProgramEvents } from "../src/shared/events.js";
+import { camel, EVENT_IX_TAG, eventAuthority, eventsFromTransaction, idlEvents, type JsonTransaction, type ProgramEvents } from "../src/shared/events.js";
 import { describeError } from "../src/shared/program-errors.js";
 
-const PROGRAM = "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh";
+const PROGRAM = address("GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh");
 
 /** The fields each consumed event type names, so a renamed/removed IDL field breaks this test, not production. */
 const CONSUMED: { [K in keyof ProgramEvents]: (keyof ProgramEvents[K])[] } = {
   Deposited: ["user", "amount", "activationFee"],
   Withdrawn: ["user", "to", "amount"],
-  PositionOpened: ["positionId", "user", "market", "isLong", "margin", "leverage", "entryPrice", "agent"],
+  PositionOpened: ["positionId", "position", "user", "market", "isLong", "margin", "leverage", "entryPrice", "liqBufferBps", "agent"],
   PositionClosed: ["positionId", "user", "exitPrice", "payout", "loss", "fee"],
   PositionLiquidated: ["positionId", "user", "price", "margin", "fee"],
   HoldFeeCharged: ["positionId", "amount"],
@@ -37,23 +39,34 @@ describe("events", () => {
     }
   });
 
-  it("decodes only what this program logged (invoke stack tracked)", () => {
+  it("EVENT_IX_TAG is Anchor's EVENT_IX_TAG_LE: sha256(\"anchor:event\")[..8] read as a u64, little-endian", () => {
+    expect(Buffer.from(EVENT_IX_TAG)).toEqual(Buffer.from(createHash("sha256").update("anchor:event").digest().subarray(0, 8)).reverse());
+  });
+
+  it("decodes only the program's own event instructions (signed by its event authority)", async () => {
+    const authority = await eventAuthority(PROGRAM);
     const disc = idlEvents.find((e) => e.name === "HoldFeeCharged")!.discriminator;
-    const payload = Buffer.from([...disc, ...getU64Encoder().encode(7n), ...getU64Encoder().encode(42n)]).toString("base64");
+    const data = getBase58Decoder().decode(Uint8Array.from([...EVENT_IX_TAG, ...disc, ...getU64Encoder().encode(7n), ...getU64Encoder().encode(42n)]));
     const foreign = "Fore1gnProgram1111111111111111111111111111";
-    const logs = [
-      `Program ${PROGRAM} invoke [1]`,
-      `Program data: ${payload}`,
-      `Program ${foreign} invoke [2]`,
-      `Program data: ${payload}`, // forged by a CPI'd program: ignored
-      `Program ${foreign} success`,
-      `Program ${PROGRAM} success`,
-      `Program ${foreign} invoke [1]`,
-      `Program data: ${payload}`, // another top-level program: ignored
-      `Program ${foreign} success`,
-    ];
-    const { events } = eventsFromLogs(logs, PROGRAM);
-    expect(events).toEqual([{ name: "HoldFeeCharged", data: { positionId: 7n, amount: 42n } }]);
+    const other = "Other11111111111111111111111111111111111111";
+    // keys: 0 relayer, 1 our program, 2 event authority, 3 foreign program, 4 another account (loaded via a table)
+    const tx: JsonTransaction = {
+      transaction: { message: { accountKeys: ["Relayer1111111111111111111111111111111111111", PROGRAM, authority, foreign] } },
+      meta: {
+        loadedAddresses: { writable: [], readonly: [other] },
+        innerInstructions: [
+          {
+            index: 1,
+            instructions: [
+              { programIdIndex: 1, accounts: [4], data }, // our program, but not our event authority: ignored
+              { programIdIndex: 3, accounts: [2], data }, // another program: ignored
+            ],
+          },
+          { index: 0, instructions: [{ programIdIndex: 1, accounts: [2], data }] }, // genuine (and first: sorted by index)
+        ],
+      },
+    };
+    expect(eventsFromTransaction(tx, PROGRAM, authority)).toEqual([{ name: "HoldFeeCharged", data: { positionId: 7n, amount: 42n } }]);
   });
 
   it("names program and Anchor errors", () => {

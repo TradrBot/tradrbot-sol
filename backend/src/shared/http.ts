@@ -12,14 +12,24 @@ export class RateLimiter {
   }
 
   allow(key: string, cost = 1): boolean {
+    const b = this.refill(key);
+    if (b.tokens < cost) return false;
+    b.tokens -= cost;
+    return true;
+  }
+
+  /** Whether `cost` is available, without taking it. */
+  has(key: string, cost = 1): boolean {
+    return this.refill(key).tokens >= cost;
+  }
+
+  private refill(key: string) {
     const now = Date.now();
     const b = this.buckets.get(key) ?? { tokens: this.burst, at: now };
     b.tokens = Math.min(this.burst, b.tokens + ((now - b.at) / 1000) * this.perSecond);
     b.at = now;
     this.buckets.set(key, b);
-    if (b.tokens < cost) return false;
-    b.tokens -= cost;
-    return true;
+    return b;
   }
 
   private prune() {

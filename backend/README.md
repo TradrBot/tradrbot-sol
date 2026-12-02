@@ -8,8 +8,8 @@ in `../target/idl`.
 |---|---|---|
 | `prices` | Pyth Hermes stream → websocket + `/prices`, `/history`, `/health` (same messages as the EVM service) | 8090 |
 | `relayer` | `GET /config`, `POST /tx` (policy-checked co-signing), `POST /faucet` (not mainnet), heartbeat | 8091 |
-| `keepers` | liquidator, harvester, market-risk sizing, points-rewards rounds, NFT minter; `/health` | 8092 |
-| `indexer` | program events → Postgres, and the app's REST API (`/api/*`, `/status`, `/health`) | 8096 |
+| `keepers` | liquidator, harvester, stale-session sweeper, market-risk sizing, points-rewards rounds, NFT minter; `/health` | 8092 |
+| `indexer` | program events → Postgres, the app's REST API, agent registrar and hosted-agent runner | 8096 |
 | `nft-collection` | one-off: creates the bots' Metaplex Core collection (soulbound) | – |
 | `setup-localnet` | one-off, localnet only: test USDG mint + program `initialize` | – |
 
@@ -43,42 +43,58 @@ mint whose authority is `FAUCET_KEYPAIR` (the program's collateral mint on devne
 with the Pyth feed ids in `src/shared/config.ts`; the canonical price account of each market is the push-oracle feed
 account for `PYTH_SHARD_ID` (`GET /config` → `markets[].priceAccount`).
 
-## Relayer policy (`src/relayer/policy.ts`)
+## Relayer policy (`src/relayer/policy.ts`, `relay.ts`, `guards.ts`)
 
 The relayer is the fee payer of transactions built by untrusted clients, and its signature covers the whole message.
-It co-signs only if, without any RPC:
+Without any RPC (`policy.ts`), it accepts only:
 
 - ≤ 1232 bytes, legacy or v0 **without lookup tables**, recent blockhash (no durable nonce);
 - fee payer = relayer, 2–3 signers, every non-relayer signature present and valid (ed25519 over the message);
-- instructions: ComputeBudget unit limit ≤ 400k and price ≤ 50k µlamports (each at most once); create-ATA-idempotent
-  for the collateral mint **paid by its owner**; and this program's `deposit`, `withdraw`, `register_session`,
-  `revoke_session`, `revoke_all_sessions`, `open_position`, `close_position`, `create_user_account` (≤ 2 per tx, one
-  trade). Anything else, including admin instructions and any other program, is refused;
+- instructions: ComputeBudget (unit limit **required** ≤ 400k, price ≤ 50k µlamports, each once, worst-case fee ≤
+  `RELAYER_MAX_FEE_LAMPORTS`); create-ATA-idempotent for the collateral mint **paid by its owner**; and this program's
+  `deposit`, `withdraw`, `register_session`, `revoke_session`, `open_position`, `close_position`, `create_user_account`
+  (≤ 2 per tx, one trade). Never `revoke_all_sessions` (users pay it), admin instructions or any other program;
+- a wallet instruction's `user` must be a verified signer;
 - the relayer appears only in its designed slots: `executor` of open/close (required), `payer` of
-  deposit/register_session, `rent_payer` (a refund) of close/revoke_session. Never user, authority, token owner, ATA
-  payer, `create_user_account` payer or a remaining account;
-- config, mint, vault, token and system programs are the expected ones; trades use the market's canonical price
-  account; no extra accounts except close's two queue slots (writable, non-signer).
+  deposit/register_session, `rent_payer` (a refund) of close/revoke_session; nowhere else, remaining accounts included;
+- config, event authority + program (emit_cpi), mint, vault, token and system programs are the expected ones; trades
+  use the market's canonical price account; no extra accounts except close's two queue slots.
 
-Then it simulates (signatures verified). For trades, the price account is refreshed only if that first simulation
-passes or fails on the price alone (so a bad request never makes the relayer pay a Pyth post): up to
-`max(signed_at, market.last_publish_time, freshest Hermes print)`. The second simulation's inner instructions are
-audited: System create-account/transfers out of the relayer must total ≤ the rent of what those instructions may
-create (user account, session, position, two queue slots); any other System instruction touching the relayer is
-refused. Rate limits: per IP before decoding, per verified signer and per wallet after, and a daily budget of session
-registrations per wallet. Errors: `{ status: "rejected", code, message }` with the Anchor error name as `code`.
-Success: `{ signature, status, positionId?, price? }` (`price`: entry of an open, exit of a close, WAD).
+Then (`relay.ts`): admit the signing wallets (rate limits; **activated** unless it's a deposit; a daily lamport budget
+per wallet and a global one, charged with the worst-case fee; at most `RELAYER_MAX_LIVE_SESSIONS` live relayer-funded
+sessions and a daily cap on registrations) → simulate **unsigned** → for a trade that passes or fails only on the price:
+admit its wallet (a session key's `user` only now), check it **would fill at the freshest Hermes print** (price limit,
+OI caps, liquidation trigger — `guards.ts`), post the price (up to `max(signed_at, market.last_publish_time, freshest
+print)`), simulate again; a wallet whose posts keep ending in rejections loses its post budget → audit the inner
+instructions: System create-account/transfers out of the relayer ≤ the rent of what those instructions may create, any
+other System instruction on the relayer refused → **only then sign**, send, confirm. Errors: `{ status: "rejected",
+code, message }` with the Anchor error name. Success: `{ signature, status, positionId?, price? }`.
 
 ## Indexer
 
 Signatures from `getSignaturesForAddress` (backfill and live are the same loop; `logsSubscribe` only wakes it),
-transactions at `confirmed`, events decoded only while the program itself is executing (the invoke stack is tracked,
-so CPI'd programs can't forge them), each transaction applied atomically with the cursor. Drop the schema to rebuild;
-`referral` is the only off-chain table. Points: `src/indexer/points.ts` (volume, onboarding, first agent trade,
-referrals, liquidation pool 500/250/100 pts per $ up to $1M of liquidated margin).
+transactions at `confirmed`. Events are the program's `emit_cpi!` inner instructions: only those to this program whose
+first account is its event authority (which only the program can sign). Each transaction is applied atomically with the
+cursor and a `processed_tx` row (a lost cursor re-walks history without double counting); one whose events can't be
+applied goes to `skipped_tx` with an alert and is never retried forever. Chain tables live in `DATABASE_SCHEMA` (drop to
+re-index); what the API writes (profiles, referrals, agents, hosted agents, switches, credits) in `<schema>_offchain`.
+
+API: everything the app calls — account, positions, preview, history, markets, stats, config, activity, leaderboard
+(v1 and v2: positions, accounts, models), feeds (`/api/pnl`, `/api/volume`, `/api/house`, `/api/stats/history`), points
+(window, user, liquidation pool), referrals, profiles, features, admin, agents, hosted-agent runner, NFT. Signed messages
+are Solana `signMessage` (ed25519 over UTF-8, base58 signature) with the app's exact texts (`src/indexer/messages.ts`).
+Points: `src/indexer/points.ts`. The weekly USDG round counts **volume points only**; season totals add onboarding,
+first agent trade, referrals and the liquidation pool (500/250/100 pts per $ up to $1M of liquidated margin).
+
+Hosted agents (`src/indexer/runner`): the backend makes a session key (kept AES-GCM encrypted with `AGENT_SECRET`), the
+wallet registers it on-chain, and the agent's model (OpenRouter) decides; every trade is a transaction signed by that
+session key and sent through `POST /tx` like any client's. The registrar (`AGENT_REGISTRAR_KEYPAIR`) marks agent keys
+with `set_agent_key` (re-checked every 10 minutes: a renewed session comes back unmarked).
 
 ## Tests
 
-`pnpm test`: relayer policy (accepted shapes and adversarial cases), the spend audit, points and liquidation-pool math,
-reward shares, the liquidator's decision, keeper decisions, the math port, event decoding (stack tracking, IDL field
-check) and error naming.
+`pnpm test`: relayer policy (accepted shapes and adversarial cases), the spend audit, the relayer guards (would-fill,
+budgets), points and liquidation-pool math, reward shares, the liquidator's and keepers' decisions, stale sessions, the
+math port, event decoding from inner instructions (forgery cases, IDL field check), error naming, the signed messages
+(texts byte for byte, ed25519 verification, expiry) and the hosted agent's trade path (built by the trader, accepted by
+the policy).

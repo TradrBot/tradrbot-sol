@@ -11,8 +11,8 @@ export type TxContext = {
   signature: string;
   at: bigint; // block time
   seqBase: bigint; // slot × 1e6 + order in slot × 1e3
-  /** Each `open_position` of the transaction, in order: signer (wallet or session key) and position PDA. */
-  opens: { authority: string; position: string }[];
+  /** Position PDA → who signed its `open_position` (wallet or session key). */
+  openSigners: Map<string, string>;
 };
 
 type Value = string | number | boolean | bigint | null | undefined;
@@ -38,21 +38,38 @@ async function record(tx: Tx, c: TxContext, index: number, a: Activity) {
   );
 }
 
+async function protocolSnapshot(tx: Tx, c: TxContext, index: number) {
+  await q(
+    tx,
+    `INSERT INTO protocol_point (id, seq, timestamp, trader_pnl, fees, total_queued, deposits, withdrawals, rewards_pushed, volume, open, long_oi, short_oi)
+     SELECT $1, $2, $3, p.trader_pnl, p.fees, p.total_queued, p.deposits, p.withdrawals, p.rewards_pushed, p.volume, p.open,
+       (SELECT COALESCE(SUM(long_oi), 0) FROM market), (SELECT COALESCE(SUM(short_oi), 0) FROM market)
+     FROM protocol p WHERE p.id = 1 ON CONFLICT DO NOTHING`,
+    [`${c.signature}-${index}`, c.seqBase + BigInt(index), c.at],
+  );
+}
+
+async function marketSnapshot(tx: Tx, c: TxContext, index: number, market: number) {
+  await q(
+    tx,
+    `INSERT INTO market_point (id, seq, market, timestamp, long_oi, short_oi) SELECT $1, $2, id, $3, long_oi, short_oi FROM market WHERE id = $4 ON CONFLICT DO NOTHING`,
+    [`${c.signature}-${index}`, c.seqBase + BigInt(index), c.at, market],
+  );
+}
+
 /** Applies a transaction's events in order. */
 export async function applyEvents(tx: Tx, c: TxContext, events: ProgramEvent[]) {
   const holdFees = new Map<bigint, bigint>(); // HoldFeeCharged comes right before its PositionClosed
-  let opens = 0;
   for (const [i, ev] of events.entries()) {
     switch (ev.name) {
       case "PositionOpened": {
         const e = ev.data;
         const notional = e.margin * BigInt(e.leverage);
-        const ix = c.opens[opens++];
         await q(
           tx,
-          `INSERT INTO position (id, address, "user", market, is_long, margin, leverage, notional, entry_price, agent, signer, status, opened_at, open_tx)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'open',$12,$13)`,
-          [e.positionId, ix?.position, e.user, e.market, e.isLong, e.margin, e.leverage, notional, e.entryPrice, e.agent, ix?.authority, c.at, c.signature],
+          `INSERT INTO position (id, address, "user", market, is_long, margin, leverage, notional, entry_price, liq_buffer_bps, agent, signer, status, opened_at, open_tx)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'open',$13,$14)`,
+          [e.positionId, e.position, e.user, e.market, e.isLong, e.margin, e.leverage, notional, e.entryPrice, e.liqBufferBps, e.agent, c.openSigners.get(e.position), c.at, c.signature],
         );
         await ensureMarket(tx, e.market);
         await q(tx, `UPDATE market SET long_oi = long_oi + $2, short_oi = short_oi + $3, open = open + 1, trades = trades + 1, volume = volume + $4 WHERE id = $1`, [
@@ -65,6 +82,8 @@ export async function applyEvents(tx: Tx, c: TxContext, events: ProgramEvent[]) 
         await q(tx, `UPDATE trader SET trades = trades + 1, open = open + 1, volume = volume + $2, first_agent_trade_at = CASE WHEN $3 THEN COALESCE(first_agent_trade_at, $4) ELSE first_agent_trade_at END WHERE address = $1`, [e.user, notional, e.agent, c.at]);
         await q(tx, `UPDATE protocol SET trades = trades + 1, open = open + 1, volume = volume + $1 WHERE id = 1`, [notional]);
         await record(tx, c, i, { kind: "open", user: e.user, market: e.market, positionId: e.positionId, isLong: e.isLong, leverage: e.leverage, notional, price: e.entryPrice, amount: e.margin });
+        await marketSnapshot(tx, c, i, e.market);
+        await protocolSnapshot(tx, c, i);
         break;
       }
       case "HoldFeeCharged":
@@ -95,6 +114,7 @@ export async function applyEvents(tx: Tx, c: TxContext, events: ProgramEvent[]) 
         await q(tx, `UPDATE trader SET deposited = deposited + $2, first_deposit_at = COALESCE(first_deposit_at, $3) WHERE address = $1`, [e.user, e.amount, c.at]);
         await q(tx, `UPDATE protocol SET deposits = deposits + $1 WHERE id = 1`, [e.amount]);
         await record(tx, c, i, { kind: "deposit", user: e.user, amount: e.amount });
+        await protocolSnapshot(tx, c, i);
         break;
       }
       case "Withdrawn": {
@@ -104,6 +124,7 @@ export async function applyEvents(tx: Tx, c: TxContext, events: ProgramEvent[]) 
         await q(tx, `UPDATE trader SET withdrawn = withdrawn + $2 WHERE address = $1`, [e.user, e.amount]);
         await q(tx, `UPDATE protocol SET withdrawals = withdrawals + $1 WHERE id = 1`, [e.amount]);
         await record(tx, c, i, { kind: "withdraw", user: e.user, amount: e.amount });
+        await protocolSnapshot(tx, c, i);
         break;
       }
       case "PayoutQueued": {
@@ -111,6 +132,7 @@ export async function applyEvents(tx: Tx, c: TxContext, events: ProgramEvent[]) 
         await q(tx, `INSERT INTO queue_entry (index, "user", amount, remaining, paid, queued_at, tx) VALUES ($1,$2,$3,$3,0,$4,$5)`, [e.index, e.user, e.amount, c.at, c.signature]);
         await q(tx, `UPDATE protocol SET total_queued = total_queued + $1 WHERE id = 1`, [e.amount]);
         await record(tx, c, i, { kind: "queued", user: e.user, amount: e.amount });
+        await protocolSnapshot(tx, c, i);
         break;
       }
       case "QueuePaid": {
@@ -118,6 +140,7 @@ export async function applyEvents(tx: Tx, c: TxContext, events: ProgramEvent[]) 
         await q(tx, `UPDATE queue_entry SET remaining = remaining - $2, paid = paid + $2, paid_at = CASE WHEN remaining = $2 THEN $3 ELSE NULL END WHERE index = $1`, [e.index, e.amount, c.at]);
         await q(tx, `UPDATE protocol SET total_queued = total_queued - $1 WHERE id = 1`, [e.amount]);
         await record(tx, c, i, { kind: "queuePaid", user: e.user, amount: e.amount });
+        await protocolSnapshot(tx, c, i);
         break;
       }
       case "MarketListed":
@@ -133,6 +156,7 @@ export async function applyEvents(tx: Tx, c: TxContext, events: ProgramEvent[]) 
       case "RewardsPushed":
         await q(tx, `UPDATE protocol SET rewards_pushed = rewards_pushed + $1 WHERE id = 1`, [ev.data.toPoints]);
         await record(tx, c, i, { kind: "distribution", amount: ev.data.toPoints });
+        await protocolSnapshot(tx, c, i);
         break;
       case "RewardPaid": {
         const e = ev.data;
@@ -210,4 +234,6 @@ async function settle(tx: Tx, c: TxContext, i: number, positionId: bigint, r: Re
   );
   await q(tx, `UPDATE protocol SET open = open - 1, fees = fees + $1, trader_pnl = trader_pnl + $2 WHERE id = 1`, [r.fee, pnl]);
   await record(tx, c, i, { kind: liquidated ? "liquidation" : "close", user: p.user, market: p.market, positionId, isLong: p.is_long, leverage: p.leverage, notional, price: r.exitPrice, amount: pnl });
+  await marketSnapshot(tx, c, i, p.market);
+  await protocolSnapshot(tx, c, i);
 }

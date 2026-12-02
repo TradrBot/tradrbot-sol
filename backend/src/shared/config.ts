@@ -3,7 +3,7 @@
  * Market names and Pyth feeds are a static table (the program only knows ids and feed ids): the prices service needs
  * them without an RPC, and the other services join them with the on-chain `Market` accounts by id.
  */
-import { address, type Address } from "@solana/kit";
+import type { Address } from "@solana/kit";
 import { TRADRBOT_SOLANA_PROGRAM_ADDRESS } from "@tradrbot/solana-client";
 
 export function env(name: string, fallback?: string): string {
@@ -29,7 +29,8 @@ export function cluster(): Cluster {
   return c;
 }
 
-export const programId = (): Address => address(env("PROGRAM_ID", TRADRBOT_SOLANA_PROGRAM_ADDRESS));
+/** The program the generated client (and its PDA defaults, like the event authority) was built for. */
+export const programId = (): Address => TRADRBOT_SOLANA_PROGRAM_ADDRESS;
 
 export type MarketInfo = { id: number; name: string; feedId: string; equity: boolean };
 

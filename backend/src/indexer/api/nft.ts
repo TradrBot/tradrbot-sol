@@ -19,7 +19,9 @@ import sharp from "sharp";
 
 import { LAYERS } from "../../shared/nft-traits.js";
 import { safeError } from "../../shared/process.js";
-import type { App } from "../server.js";
+import { ipOf, type App } from "../app.js";
+import { RateLimiter } from "../../shared/http.js";
+import type { BotResolver } from "./leaderboard.js";
 
 const ART = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../nft-art");
 // Drawing order (bottom to top); the trait order is background, outfit, eyes, hair, hat, glasses, accessory, detail.
@@ -29,7 +31,7 @@ const LAYER_LABEL: Record<string, string> = { background: "Background", outfit: 
 
 type Bot = { id: string; name: string; traits: number[]; mintedTo: string };
 
-export function nftRoutes(app: App, o: { rpcUrl: string; collection?: string; publicUrl: string }) {
+export function nftRoutes(app: App, o: { rpcUrl: string; collection?: string; publicUrl: string }): { botsOf: BotResolver } {
   const labels = JSON.parse(readFileSync(path.join(ART, "labels.json"), "utf8")) as Record<string, string>;
   const umi: Umi = createUmi(o.rpcUrl, "confirmed").use(mplCore());
   const bots = new Map<string, Bot>(); // asset → bot: traits never change
@@ -86,7 +88,10 @@ export function nftRoutes(app: App, o: { rpcUrl: string; collection?: string; pu
     if (!hit || (!hit.id && Date.now() - hit.at > 60_000)) {
       const found = (await fetchAssetsByOwner(umi, publicKey(wallet), { skipDerivePlugins: true })).map(botFrom).find((b) => b?.mintedTo === wallet);
       if (found) bots.set(found.id, found);
+      // Bounded, oldest out first: arbitrary addresses must not grow it without limit.
+      byWallet.delete(wallet);
       byWallet.set(wallet, { at: Date.now(), id: found?.id ?? null });
+      if (byWallet.size > 20_000) byWallet.delete(byWallet.keys().next().value!);
     }
     const id = byWallet.get(wallet)!.id;
     return id ? bot(id) : undefined;
@@ -108,7 +113,10 @@ export function nftRoutes(app: App, o: { rpcUrl: string; collection?: string; pu
     return c.body(new Uint8Array(readFileSync(path.join(ART, `${name}.webp`))), 200, { "content-type": "image/webp", "cache-control": "public, max-age=31536000, immutable" });
   });
 
+  // Each uncached wallet costs an RPC scan by owner.
+  const walletLimiter = new RateLimiter(20, 2);
   app.get("/api/nft/wallet/:address", async (c) => {
+    if (!walletLimiter.allow(ipOf(c))) return c.json({ code: "RATE_LIMITED", message: "Too many requests. Please slow down." }, 429);
     if (!o.collection) return c.json({ code: "NotFound", message: "no NFT on this cluster" }, 404);
     const wallet = c.req.param("address");
     if (!isAddress(wallet)) return c.json({ code: "BadRequest", message: "invalid address" }, 400);
@@ -148,4 +156,15 @@ export function nftRoutes(app: App, o: { rpcUrl: string; collection?: string; pu
       return c.json({ code: "Unknown", message: "nft error" }, 500);
     }
   });
+
+  const botsOf: BotResolver = async (wallets) => {
+    const out = new Map<string, { id: string; image: string } | null>();
+    if (!o.collection) return out;
+    await Promise.all(wallets.map(async (w) => {
+      const b = await botOf(w).catch(() => undefined);
+      out.set(w, b ? { id: b.id, image: `${o.publicUrl}/api/nft/${b.id}.png` } : null);
+    }));
+    return out;
+  };
+  return { botsOf };
 }

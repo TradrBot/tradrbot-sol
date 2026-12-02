@@ -1,0 +1,40 @@
+/**
+ * What wallets sign off-chain (Solana `signMessage`: ed25519 over the UTF-8 text, base58 signature). Each text must match
+ * the app's (`frontend/src/lib/*.js`) byte for byte; the last line binds it to the cluster.
+ */
+import { getBase58Encoder, getPublicKeyFromAddress, getUtf8Encoder, isAddress, verifySignature, type SignatureBytes } from "@solana/kit";
+
+const iso = (unix: number) => new Date(unix * 1000).toISOString();
+
+/** Signatures older than this (or that far in the future) are refused. */
+export const MAX_SIGNATURE_AGE_SECONDS = 15 * 60;
+
+export const freshIssuedAt = (issuedAt: unknown, maxAge = MAX_SIGNATURE_AGE_SECONDS): issuedAt is number =>
+  Number.isInteger(issuedAt) && Math.abs(Date.now() / 1000 - (issuedAt as number)) <= maxAge;
+
+export const profileMessage = (wallet: string, username: string, nonce: string, expires: number, cluster: string) =>
+  ["TRADR profile", `Wallet: ${wallet}`, `Username: ${username}`, `Nonce: ${nonce}`, `Expires: ${iso(expires)}`, `Cluster: ${cluster}`].join("\n");
+
+export const referralMessage = (referee: string, referrer: string, issuedAt: number, cluster: string) =>
+  ["TradrBot referral", `I was invited by ${referrer}`, `Wallet: ${referee}`, `Issued: ${iso(issuedAt)}`, `Cluster: ${cluster}`].join("\n");
+
+export const agentMessage = (wallet: string, key: string, model: string, name: string, issuedAt: number, cluster: string) =>
+  ["TradrBot agent", `Wallet: ${wallet}`, `Agent key: ${key}`, `Model: ${model}`, `Name: ${name}`, `Issued: ${iso(issuedAt)}`, `Cluster: ${cluster}`].join("\n");
+
+export const controlMessage = (wallet: string, key: string, action: string, issuedAt: number, cluster: string) =>
+  ["TradrBot agent control", `Wallet: ${wallet}`, `Agent key: ${key}`, `Action: ${action}`, `Issued: ${iso(issuedAt)}`, `Cluster: ${cluster}`].join("\n");
+
+export const adminMessage = (wallet: string, issuedAt: number, cluster: string) =>
+  ["TradrBot admin", `Wallet: ${wallet}`, `Issued: ${iso(issuedAt)}`, `Cluster: ${cluster}`].join("\n");
+
+/** Did `signer` sign `message`? False for anything malformed (address, base58, length). */
+export async function verifyMessage(signer: string, message: string, signature: unknown): Promise<boolean> {
+  if (!isAddress(signer) || typeof signature !== "string" || signature.length > 100) return false;
+  try {
+    const sig = getBase58Encoder().encode(signature);
+    if (sig.length !== 64) return false;
+    return await verifySignature(await getPublicKeyFromAddress(signer), sig as SignatureBytes, getUtf8Encoder().encode(message));
+  } catch {
+    return false;
+  }
+}
