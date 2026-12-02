@@ -63,6 +63,9 @@ export const REJECT_MESSAGES = {
   BelowMinimum: "The amount is below the protocol minimum.", InvalidExpiry: "The session duration is invalid.",
   NotActivated: "Deposit first: one-click trading starts after your first deposit.",
   NoUsdgAccount: "That wallet has no USDG account yet. Withdraw to a wallet that has held USDG.",
+  TooManySessions: "This wallet already has two trading sessions. Turn one off in Settings first.",
+  WouldNotFill: "The price moved past your limit. Try again.",
+  Busy: "The relayer is busy. Try again in a moment.",
   RateLimited: "Too many requests. Wait a moment.", Timeout: "The relayer took too long. Refresh your account before trying again.",
   Unknown: "The request failed. Try again.",
 };
@@ -167,11 +170,18 @@ async function submit(tx, onStatus) {
   return result;
 }
 
+// The relayer only co-signs with an explicit compute limit (it bounds the fee it pays); no priority fee is set.
+const CU_LIMIT = 300_000;
+const computeLimit = () => ({
+  programAddress: address("ComputeBudget111111111111111111111111111111"),
+  data: Uint8Array.of(2, ...new Uint8Array(new Uint32Array([CU_LIMIT]).buffer)),
+});
+
 async function send(config, buildInstructions, onStatus) {
   onStatus?.("queued");
   const relayer = createNoopSigner(address(config.relayer));
   const { lifetime, now } = await chainContext();
-  const instructions = await buildInstructions(relayer, now);
+  const instructions = [computeLimit(), ...(await buildInstructions(relayer, now))];
   return submit(await buildTransaction(relayer, lifetime, instructions), onStatus);
 }
 
