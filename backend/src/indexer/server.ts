@@ -14,7 +14,8 @@ import { installProcessHandlers, safeError, startDeadManPing } from "../shared/p
 import { connect, createSender, loadKeypair } from "../shared/solana.js";
 import { marketPriceFeed } from "../prices/hermes.js";
 import { createRegistrar } from "./agents.js";
-import { adminRoutes } from "./api/admin.js";
+import { adminRoutes, createAdminAuth } from "./api/admin.js";
+import { identityRoutes } from "./api/identity.js";
 import { agentRoutes } from "./api/agents.js";
 import { createChainReads } from "./api/chain.js";
 import { coreRoutes } from "./api/core.js";
@@ -94,7 +95,9 @@ export async function startIndexer() {
   featureRoutes(app, features);
   leaderboardRoutes(app, { db, store, chain, botsOf, minTrades: envNumber("LEADERBOARD_MIN_TRADES", 1) });
   feedRoutes(app, { db, chain });
-  adminRoutes(app, { db, store, features, chain });
+  const auth = createAdminAuth();
+  adminRoutes(app, { db, store, features, chain, auth });
+  identityRoutes(app, { db, auth });
   agentRoutes(app, { db, rpc: conn.rpc, store, season, features, registrar });
 
   // Hosted agents: TradrBot runs the model (OpenRouter) and trades with a session key it keeps encrypted, through the

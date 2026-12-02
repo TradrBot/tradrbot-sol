@@ -71,13 +71,11 @@ async function serviceHealth() {
   }));
 }
 
-export function adminRoutes(app: App, o: { db: Db; store: Store; features: Features; chain: ChainReads }) {
+/** Admin tokens (HMAC, 12 h) for the team's wallets; one instance per process, shared by every admin route. */
+export function createAdminAuth() {
   const admins = new Set<string>((process.env.ADMIN_WALLETS ?? "").split(",").map((s) => s.trim()).filter((s) => isAddress(s)));
   const secret = process.env.ADMIN_SECRET || randomBytes(32).toString("hex");
-  const limit = new RateLimiter(10, 0.2);
   const sign = (wallet: string, exp: number) => createHmac("sha256", secret).update(`${wallet}|${exp}`).digest("hex");
-  const bad = (c: AppContext, code: string, message: string, status: 400 | 401 | 403 | 410 | 429 | 500 = 400) => c.json({ code, message }, status);
-
   /** The admin's wallet when the request carries a valid, unexpired token from an allowed wallet. */
   function who(header: string | undefined) {
     const [wallet, exp, mac] = (header ?? "").replace(/^Bearer /, "").split(".");
@@ -86,6 +84,14 @@ export function adminRoutes(app: App, o: { db: Db; store: Store; features: Featu
     const got = Buffer.from(mac, "hex");
     return want.length === got.length && timingSafeEqual(want, got) ? wallet : null;
   }
+  return { admins, sign, who };
+}
+export type AdminAuth = ReturnType<typeof createAdminAuth>;
+
+export function adminRoutes(app: App, o: { db: Db; store: Store; features: Features; chain: ChainReads; auth: AdminAuth }) {
+  const { admins, sign, who } = o.auth;
+  const limit = new RateLimiter(10, 0.2);
+  const bad = (c: AppContext, code: string, message: string, status: 400 | 401 | 403 | 410 | 429 | 500 = 400) => c.json({ code, message }, status);
 
   app.post("/api/admin/session", async (c) => {
     if (!limit.allow(ipOf(c))) return bad(c, "RATE_LIMITED", "Too many attempts. Please wait a minute.", 429);
