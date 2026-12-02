@@ -16,7 +16,7 @@ import { fetchMaybeUserAccount, findUserAccountPda, getHeartbeatInstructionAsync
 import { cluster, envNumber, marketInfo, programId } from "../shared/config.js";
 import { clientIp, fail, json, RateLimiter, readBody } from "../shared/http.js";
 import { installProcessHandlers, safeError, startDeadManPing } from "../shared/process.js";
-import { createPythPoster } from "../shared/pyth-poster.js";
+import { createPricePoster } from "../shared/price-poster.js";
 import { priceFeedAccount } from "../shared/pyth.js";
 import { eventAuthority } from "../shared/events.js";
 import { pythToWad } from "../shared/math.js";
@@ -114,7 +114,7 @@ export async function startRelayer() {
   }
 
   const feed = marketPriceFeed({ onStatus: (s) => console.log(`[hermes] ${s}`) });
-  const poster = createPythPoster({ rpc, rpcUrl: conn.rpcUrl, secret, shard, prices: feed.store, log: (m) => console.log(`[pyth] ${m}`) });
+  const poster = await createPricePoster({ conn, secret, shard, prices: feed.store, log: (m) => console.log(`[oracle] ${m}`) });
   const rent = new Map<number, Promise<bigint>>();
   const relay = createRelay({
     rpc,

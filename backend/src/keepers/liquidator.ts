@@ -11,7 +11,7 @@ import { findUserAccountPda, getLiquidateInstruction, getPositionDecoder, POSITI
 import { marketInfo, programId } from "../shared/config.js";
 import { pythToWad } from "../shared/math.js";
 import { safeError } from "../shared/process.js";
-import type { PythPoster } from "../shared/pyth-poster.js";
+import type { PricePoster } from "../shared/price-poster.js";
 import { priceFeedAccount } from "../shared/pyth.js";
 import { allMarkets, allPositions, configAddress, type Connection, type Sender } from "../shared/solana.js";
 import type { PriceUpdate } from "../prices/store.js";
@@ -30,7 +30,7 @@ const toBook = (address: Address, p: Position): BookPosition => ({
   openedAt: p.openedAt,
 });
 
-export function createLiquidator(o: { conn: Connection; keeper: KeyPairSigner; send: Sender; poster: PythPoster; shard: number; perTx: number; resyncMs: number; log: (m: string) => void }) {
+export function createLiquidator(o: { conn: Connection; keeper: KeyPairSigner; send: Sender; poster: PricePoster; shard: number; perTx: number; resyncMs: number; log: (m: string) => void }) {
   const positions = new Map<Address, { market: number; rentPayer: Address; book: BookPosition }>();
   const markets = new Map<number, TrackedMarket>();
   const busy = new Set<number>(); // markets with a check in flight

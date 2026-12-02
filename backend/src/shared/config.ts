@@ -32,6 +32,17 @@ export function cluster(): Cluster {
 /** The program the generated client (and its PDA defaults, like the event authority) was built for. */
 export const programId = (): Address => TRADRBOT_SOLANA_PROGRAM_ADDRESS;
 
+/**
+ * Where on-chain prices come from. "fair" (default): the fair oracle's signed prices (`post_price`, one SignedPrice
+ * PDA per feed), with HERMES_URL pointing at the fair-oracle service. "pyth": Pyth push-oracle accounts and Hermes.
+ */
+export type OracleMode = "fair" | "pyth";
+export function oracleMode(): OracleMode {
+  const m = env("ORACLE", "fair");
+  if (m !== "fair" && m !== "pyth") throw new Error(`invalid ORACLE: ${m}`);
+  return m;
+}
+
 export type MarketInfo = { id: number; name: string; feedId: string; equity: boolean };
 
 /** Feed ids are the Pyth price feed ids (hex, no 0x), the same on every cluster. */

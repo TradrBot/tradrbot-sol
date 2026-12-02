@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { env, envBigInt, envNumber } from "../shared/config.js";
 import { json } from "../shared/http.js";
 import { installProcessHandlers, safeError, startDeadManPing } from "../shared/process.js";
-import { createPythPoster } from "../shared/pyth-poster.js";
+import { createPricePoster } from "../shared/price-poster.js";
 import { connect, createSender, loadKeypair } from "../shared/solana.js";
 import { marketPriceFeed } from "../prices/hermes.js";
 import { createHarvester } from "./harvester.js";
@@ -28,7 +28,7 @@ export async function startKeepers() {
 
   let liquidator: ReturnType<typeof createLiquidator> | undefined;
   const feed = marketPriceFeed({ onStatus: log("hermes"), onUpdate: (u) => liquidator?.onPrice(u) });
-  const poster = createPythPoster({ rpc: conn.rpc, rpcUrl: conn.rpcUrl, secret, shard, prices: feed.store, log: log("pyth") });
+  const poster = await createPricePoster({ conn, secret, shard, prices: feed.store, log: log("oracle") });
   liquidator = createLiquidator({ conn, keeper, send, poster, shard, perTx: envNumber("LIQUIDATIONS_PER_TX", 4), resyncMs: envNumber("LIQUIDATOR_RESYNC_MS", 30_000), log: log("liquidator") });
   await liquidator.start();
 

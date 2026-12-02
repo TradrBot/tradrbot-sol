@@ -23,7 +23,7 @@ import { fetchPosition, TRADRBOT_SOLANA_ERROR__PRICE_TOO_OLD, TRADRBOT_SOLANA_ER
 import { eventsFromTransaction, type JsonTransaction } from "../shared/events.js";
 import { customError, describeError } from "../shared/program-errors.js";
 import { sleep } from "../shared/process.js";
-import type { PythPoster } from "../shared/pyth-poster.js";
+import type { PricePoster } from "../shared/price-poster.js";
 import type { Rpc } from "../shared/solana.js";
 import { wouldFill, type MarketLimits } from "./guards.js";
 import { auditRelayerSpend, checkTransaction, Rejected, type InnerInstruction, type PolicyContext, type Verdict } from "./policy.js";
@@ -38,7 +38,7 @@ export type RelayDeps = {
   relayer: KeyPairSigner;
   policy: () => PolicyContext;
   eventAuthority: Address;
-  poster: PythPoster;
+  poster: PricePoster;
   /** The market's Pyth feed and limits; feed undefined for retired markets (they settle at the frozen price). */
   marketOf: (market: Address) => { feedId?: string; lastPublishTime: bigint; limits: MarketLimits } | undefined;
   /** Freshest Hermes price (WAD) of a feed. */
