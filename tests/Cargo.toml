@@ -10,7 +10,7 @@ rust-version = "1.89"
 [dev-dependencies]
 tradrbot-solana = { path = "../programs/tradrbot-solana", features = ["no-entrypoint"] }
 anchor-lang = "1.0.0"
-litesvm = "~0.11"
+litesvm = { version = "~0.11", features = ["precompiles"] }
 litesvm-token = "~0.11"
 solana-keypair = "3"
 solana-signer = "3"

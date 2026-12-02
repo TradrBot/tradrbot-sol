@@ -86,9 +86,16 @@ export const TRADRBOT_SOLANA_ERROR__NOT_ACTIVATED = 0x1791; // 6033
 export const TRADRBOT_SOLANA_ERROR__SESSION_LIVE = 0x1792; // 6034
 /** MathOverflow: Math overflow */
 export const TRADRBOT_SOLANA_ERROR__MATH_OVERFLOW = 0x1793; // 6035
+/** OracleSignerNotSet: Fair oracle signer not set */
+export const TRADRBOT_SOLANA_ERROR__ORACLE_SIGNER_NOT_SET = 0x1794; // 6036
+/** BadPriceSignature: Missing or invalid ed25519 signature of the price */
+export const TRADRBOT_SOLANA_ERROR__BAD_PRICE_SIGNATURE = 0x1795; // 6037
+/** PriceFromFuture: Price is dated in the future */
+export const TRADRBOT_SOLANA_ERROR__PRICE_FROM_FUTURE = 0x1796; // 6038
 
 export type TradrbotSolanaError =
   | typeof TRADRBOT_SOLANA_ERROR__ALREADY_PAID
+  | typeof TRADRBOT_SOLANA_ERROR__BAD_PRICE_SIGNATURE
   | typeof TRADRBOT_SOLANA_ERROR__BAD_QUEUE_ACCOUNTS
   | typeof TRADRBOT_SOLANA_ERROR__BELOW_MINIMUM
   | typeof TRADRBOT_SOLANA_ERROR__ESCAPE_NOT_ACTIVE
@@ -113,8 +120,10 @@ export type TradrbotSolanaError =
   | typeof TRADRBOT_SOLANA_ERROR__NOT_MARKET_KEEPER
   | typeof TRADRBOT_SOLANA_ERROR__NOT_POSITION_OWNER
   | typeof TRADRBOT_SOLANA_ERROR__OI_CAP_EXCEEDED
+  | typeof TRADRBOT_SOLANA_ERROR__ORACLE_SIGNER_NOT_SET
   | typeof TRADRBOT_SOLANA_ERROR__OVER_BUDGET
   | typeof TRADRBOT_SOLANA_ERROR__POSITION_LIQUIDATABLE
+  | typeof TRADRBOT_SOLANA_ERROR__PRICE_FROM_FUTURE
   | typeof TRADRBOT_SOLANA_ERROR__PRICE_JUMP
   | typeof TRADRBOT_SOLANA_ERROR__PRICE_LIMIT_EXCEEDED
   | typeof TRADRBOT_SOLANA_ERROR__PRICE_TOO_OLD
@@ -130,6 +139,7 @@ let tradrbotSolanaErrorMessages:
 if (process.env.NODE_ENV !== "production") {
   tradrbotSolanaErrorMessages = {
     [TRADRBOT_SOLANA_ERROR__ALREADY_PAID]: `Already paid this round`,
+    [TRADRBOT_SOLANA_ERROR__BAD_PRICE_SIGNATURE]: `Missing or invalid ed25519 signature of the price`,
     [TRADRBOT_SOLANA_ERROR__BAD_QUEUE_ACCOUNTS]: `Queue accounts do not match`,
     [TRADRBOT_SOLANA_ERROR__BELOW_MINIMUM]: `Below the minimum`,
     [TRADRBOT_SOLANA_ERROR__ESCAPE_NOT_ACTIVE]: `Escape hatch not active`,
@@ -154,8 +164,10 @@ if (process.env.NODE_ENV !== "production") {
     [TRADRBOT_SOLANA_ERROR__NOT_MARKET_KEEPER]: `Not the market keeper`,
     [TRADRBOT_SOLANA_ERROR__NOT_POSITION_OWNER]: `Not the position owner`,
     [TRADRBOT_SOLANA_ERROR__OI_CAP_EXCEEDED]: `Open interest cap exceeded`,
+    [TRADRBOT_SOLANA_ERROR__ORACLE_SIGNER_NOT_SET]: `Fair oracle signer not set`,
     [TRADRBOT_SOLANA_ERROR__OVER_BUDGET]: `Over the round budget`,
     [TRADRBOT_SOLANA_ERROR__POSITION_LIQUIDATABLE]: `Position is past its liquidation trigger`,
+    [TRADRBOT_SOLANA_ERROR__PRICE_FROM_FUTURE]: `Price is dated in the future`,
     [TRADRBOT_SOLANA_ERROR__PRICE_JUMP]: `Price jumped too far since the last trade`,
     [TRADRBOT_SOLANA_ERROR__PRICE_LIMIT_EXCEEDED]: `Price limit exceeded`,
     [TRADRBOT_SOLANA_ERROR__PRICE_TOO_OLD]: `Price published before the intent was signed`,

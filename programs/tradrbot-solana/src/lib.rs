@@ -7,8 +7,8 @@
 //!   transaction, and `signed_at` + `intent_ttl` bounds it like before.
 //! - Session keys live in this program: a `Session` PDA per (user, key), killed all at once by bumping the user's
 //!   `session_epoch`. A session key can open and close only; withdrawals need the wallet.
-//! - Prices: Pyth `PriceUpdateV2` accounts (push feeds or relayer-posted updates), checked for feed id, age,
-//!   confidence and `publish_time >= signed_at`.
+//! - Prices: Pyth `PriceUpdateV2` accounts (push feeds or relayer-posted updates) or `SignedPrice` accounts from
+//!   the fair oracle (`post_price`, ed25519), checked for feed id, age, confidence and `publish_time >= signed_at`.
 //! - No TRADR mint on losses (token-side, out of scope). The points-rewards rounds live in this program.
 pub mod accounting;
 pub mod constants;
@@ -49,6 +49,7 @@ pub enum Role {
     AgentRegistrar,
     DevFeeRecipient,
     Distributor,
+    OracleSigner, // the fair oracle's ed25519 key; Pubkey::default() turns signed prices off
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug)]
@@ -117,9 +118,11 @@ pub mod tradrbot_solana {
 
     pub fn set_role(ctx: Context<AdminOnly>, role: Role, account: Pubkey) -> Result<()> {
         let ev = Events(ctx.accounts.event_authority.to_account_info());
-        require_keys_neq!(account, Pubkey::default(), ErrorCode::InvalidConfig);
+        // Only the oracle signer can be cleared (back to Pyth only); every other role must always be someone.
+        require!(role == Role::OracleSigner || account != Pubkey::default(), ErrorCode::InvalidConfig);
         let cfg = &mut ctx.accounts.config;
         match role {
+            Role::OracleSigner => cfg.oracle_signer = account,
             Role::Executor => cfg.executor = account,
             Role::Guardian => cfg.guardian = account,
             Role::MarketKeeper => cfg.market_keeper = account,
@@ -217,6 +220,31 @@ pub mod tradrbot_solana {
         Ok(())
     }
 
+    /// Posts a price signed by the fair oracle. Anyone can send it (the relayer does, right before a trade or a
+    /// liquidation): the previous instruction must be the Ed25519 precompile checking `config.oracle_signer`'s
+    /// signature over `oracle::signed_price_message`. Never moves a feed backwards; an older print is a no-op so two
+    /// posters racing don't fail each other's transactions.
+    pub fn post_price(ctx: Context<PostPrice>, p: oracle::PriceMessage) -> Result<()> {
+        let signer = ctx.accounts.config.oracle_signer;
+        require_keys_neq!(signer, Pubkey::default(), ErrorCode::OracleSignerNotSet);
+        oracle::verify_ed25519(&ctx.accounts.instructions, &signer, &oracle::signed_price_message(&p))?;
+        require!(p.price > 0 && (-18..=0).contains(&p.expo), ErrorCode::InvalidPriceAccount);
+        let now = Clock::get()?.unix_timestamp;
+        require!(p.publish_time <= now.saturating_add(MAX_PRICE_FUTURE_SKEW), ErrorCode::PriceFromFuture);
+        let a = &mut ctx.accounts.signed_price;
+        if a.signer == signer && a.publish_time >= p.publish_time {
+            return Ok(());
+        }
+        a.feed_id = p.feed_id;
+        a.signer = signer;
+        a.price = p.price;
+        a.conf = p.conf;
+        a.expo = p.expo;
+        a.publish_time = p.publish_time;
+        a.bump = ctx.bumps.signed_price;
+        Ok(())
+    }
+
     /// Permanently retires a market: no new opens; closes and liquidations use the frozen price.
     pub fn retire_market(ctx: Context<RetireMarket>) -> Result<()> {
         let ev = Events(ctx.accounts.event_authority.to_account_info());
@@ -226,7 +254,8 @@ pub mod tradrbot_solana {
         let now = Clock::get()?.unix_timestamp;
         let m = &mut ctx.accounts.market;
         require!(!m.retired, ErrorCode::MarketIsRetired);
-        let p = oracle::fresh_price(m, &ctx.accounts.price_update, now)?;
+        let oracle_signer = ctx.accounts.config.oracle_signer;
+        let p = oracle::fresh_price(m, &ctx.accounts.price_update, &oracle_signer, now)?;
         require!(oracle::is_confident(&p, m.config.max_conf_bps), ErrorCode::PriceUncertain);
         m.retired = true;
         m.frozen_price = p.price;
@@ -383,7 +412,8 @@ pub mod tradrbot_solana {
         );
         require!(u.balance >= p.margin, ErrorCode::InsufficientBalance);
 
-        let px = oracle::fresh_price(m, &ctx.accounts.price_update, now)?;
+        let oracle_signer = cfg.oracle_signer;
+        let px = oracle::fresh_price(m, &ctx.accounts.price_update, &oracle_signer, now)?;
         // The fill must use a price published at or after the user signed (no stale-price options).
         require!(px.publish_time >= p.signed_at, ErrorCode::PriceTooOld);
         require!(oracle::is_confident(&px, m.config.max_conf_bps), ErrorCode::PriceUncertain);
@@ -437,7 +467,8 @@ pub mod tradrbot_solana {
         authorize(&ctx.accounts.authority, &ctx.accounts.user_account, ctx.accounts.session.as_deref(), now)?;
         ctx.accounts.config.last_executor_activity = now;
 
-        let (price, publish_time, confident) = oracle::settlement_price(&mut ctx.accounts.market, &ctx.accounts.price_update, now)?;
+        let oracle_signer = ctx.accounts.config.oracle_signer;
+        let (price, publish_time, confident) = oracle::settlement_price(&mut ctx.accounts.market, &ctx.accounts.price_update, &oracle_signer, now)?;
         require!(confident, ErrorCode::PriceUncertain);
         require!(publish_time >= p.signed_at, ErrorCode::PriceTooOld);
         if p.price_limit != 0 {
@@ -465,7 +496,8 @@ pub mod tradrbot_solana {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &ctx.accounts.config;
         require!(now > cfg.last_executor_activity + cfg.limits.escape_delay as i64, ErrorCode::EscapeNotActive);
-        let (price, publish_time, confident) = oracle::settlement_price(&mut ctx.accounts.market, &ctx.accounts.price_update, now)?;
+        let oracle_signer = ctx.accounts.config.oracle_signer;
+        let (price, publish_time, confident) = oracle::settlement_price(&mut ctx.accounts.market, &ctx.accounts.price_update, &oracle_signer, now)?;
         require!(confident, ErrorCode::PriceUncertain);
         require!(publish_time >= ctx.accounts.position.opened_at, ErrorCode::PriceTooOld);
         let payer = ctx.accounts.owner.to_account_info();
@@ -483,7 +515,8 @@ pub mod tradrbot_solana {
         let now = Clock::get()?.unix_timestamp;
         let m = &mut ctx.accounts.market;
         let pos = &ctx.accounts.position;
-        let (price, publish_time, confident) = oracle::settlement_price(m, &ctx.accounts.price_update, now)?;
+        let oracle_signer = ctx.accounts.config.oracle_signer;
+        let (price, publish_time, confident) = oracle::settlement_price(m, &ctx.accounts.price_update, &oracle_signer, now)?;
         require!(confident, ErrorCode::PriceUncertain);
         // Any genuine Pyth print within max_age is accepted, so it must not predate the position.
         require!(publish_time >= pos.opened_at, ErrorCode::PriceTooOld);
@@ -926,6 +959,21 @@ pub struct KeeperMarket<'info> {
     pub config: Box<Account<'info, Config>>,
     #[account(mut, seeds = [SEED_MARKET, &market.id.to_le_bytes()], bump = market.bump)]
     pub market: Box<Account<'info, Market>>,
+}
+
+#[derive(Accounts)]
+#[instruction(p: oracle::PriceMessage)]
+pub struct PostPrice<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(seeds = [SEED_CONFIG], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(init_if_needed, payer = payer, space = 8 + SignedPrice::INIT_SPACE, seeds = [SEED_PRICE, &p.feed_id], bump)]
+    pub signed_price: Box<Account<'info, SignedPrice>>,
+    /// CHECK: the instructions sysvar, checked by address; read by `oracle::verify_ed25519`.
+    #[account(address = solana_sdk_ids::sysvar::instructions::ID)]
+    pub instructions: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
 }
 
 #[event_cpi]

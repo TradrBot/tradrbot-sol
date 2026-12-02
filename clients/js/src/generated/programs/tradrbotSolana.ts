@@ -34,6 +34,7 @@ import {
   parseOpenPositionInstruction,
   parseOpenRoundInstruction,
   parsePayRewardsInstruction,
+  parsePostPriceInstruction,
   parseProposeAdminInstruction,
   parsePushRewardsInstruction,
   parseRegisterSessionInstruction,
@@ -68,6 +69,7 @@ import {
   type ParsedOpenPositionInstruction,
   type ParsedOpenRoundInstruction,
   type ParsedPayRewardsInstruction,
+  type ParsedPostPriceInstruction,
   type ParsedProposeAdminInstruction,
   type ParsedPushRewardsInstruction,
   type ParsedRegisterSessionInstruction,
@@ -95,6 +97,7 @@ export enum TradrbotSolanaAccount {
   Market,
   Position,
   Session,
+  SignedPrice,
   UserAccount,
 }
 
@@ -150,6 +153,17 @@ export function identifyTradrbotSolanaAccount(
     containsBytes(
       data,
       fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([91, 171, 72, 236, 40, 57, 35, 188]),
+      ),
+      0,
+    )
+  ) {
+    return TradrbotSolanaAccount.SignedPrice;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
         new Uint8Array([211, 33, 136, 16, 186, 110, 242, 127]),
       ),
       0,
@@ -180,6 +194,7 @@ export enum TradrbotSolanaInstruction {
   OpenPosition,
   OpenRound,
   PayRewards,
+  PostPrice,
   ProposeAdmin,
   PushRewards,
   RegisterSession,
@@ -389,6 +404,17 @@ export function identifyTradrbotSolanaInstruction(
     )
   ) {
     return TradrbotSolanaInstruction.PayRewards;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([130, 245, 138, 141, 114, 50, 13, 48]),
+      ),
+      0,
+    )
+  ) {
+    return TradrbotSolanaInstruction.PostPrice;
   }
   if (
     containsBytes(
@@ -637,6 +663,9 @@ export type ParsedTradrbotSolanaInstruction<
       instructionType: TradrbotSolanaInstruction.PayRewards;
     } & ParsedPayRewardsInstruction<TProgram>)
   | ({
+      instructionType: TradrbotSolanaInstruction.PostPrice;
+    } & ParsedPostPriceInstruction<TProgram>)
+  | ({
       instructionType: TradrbotSolanaInstruction.ProposeAdmin;
     } & ParsedProposeAdminInstruction<TProgram>)
   | ({
@@ -810,6 +839,13 @@ export function parseTradrbotSolanaInstruction<TProgram extends string>(
       return {
         instructionType: TradrbotSolanaInstruction.PayRewards,
         ...parsePayRewardsInstruction(instruction),
+      };
+    }
+    case TradrbotSolanaInstruction.PostPrice: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: TradrbotSolanaInstruction.PostPrice,
+        ...parsePostPriceInstruction(instruction),
       };
     }
     case TradrbotSolanaInstruction.ProposeAdmin: {

@@ -10,4 +10,5 @@ export * from "./config";
 export * from "./market";
 export * from "./position";
 export * from "./session";
+export * from "./signedPrice";
 export * from "./userAccount";

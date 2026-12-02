@@ -102,6 +102,7 @@ export type Config = {
   roundOpen: boolean;
   roundBudget: bigint;
   roundPaid: bigint;
+  oracleSigner: Address;
   bump: number;
 };
 
@@ -141,6 +142,7 @@ export type ConfigArgs = {
   roundOpen: boolean;
   roundBudget: number | bigint;
   roundPaid: number | bigint;
+  oracleSigner: Address;
   bump: number;
 };
 
@@ -184,6 +186,7 @@ export function getConfigEncoder(): FixedSizeEncoder<ConfigArgs> {
       ["roundOpen", getBooleanEncoder()],
       ["roundBudget", getU64Encoder()],
       ["roundPaid", getU64Encoder()],
+      ["oracleSigner", getAddressEncoder()],
       ["bump", getU8Encoder()],
     ]),
     (value) => ({ ...value, discriminator: CONFIG_DISCRIMINATOR }),
@@ -229,6 +232,7 @@ export function getConfigDecoder(): FixedSizeDecoder<Config> {
     ["roundOpen", getBooleanDecoder()],
     ["roundBudget", getU64Decoder()],
     ["roundPaid", getU64Decoder()],
+    ["oracleSigner", getAddressDecoder()],
     ["bump", getU8Decoder()],
   ]);
 }
@@ -292,5 +296,5 @@ export async function fetchAllMaybeConfig(
 }
 
 export function getConfigSize(): number {
-  return 531;
+  return 563;
 }

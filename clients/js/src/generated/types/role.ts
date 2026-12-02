@@ -22,6 +22,7 @@ export enum Role {
   AgentRegistrar,
   DevFeeRecipient,
   Distributor,
+  OracleSigner,
 }
 
 export type RoleArgs = Role;

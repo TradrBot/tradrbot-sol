@@ -74,4 +74,10 @@ pub enum ErrorCode {
     SessionLive,
     #[msg("Math overflow")]
     MathOverflow,
+    #[msg("Fair oracle signer not set")]
+    OracleSignerNotSet,
+    #[msg("Missing or invalid ed25519 signature of the price")]
+    BadPriceSignature,
+    #[msg("Price is dated in the future")]
+    PriceFromFuture,
 }

@@ -17,6 +17,12 @@ pub const SEED_USER: &[u8] = b"user";
 pub const SEED_POSITION: &[u8] = b"position";
 pub const SEED_QUEUE: &[u8] = b"queue";
 pub const SEED_SESSION: &[u8] = b"session";
+pub const SEED_PRICE: &[u8] = b"price";
 
 /// Pyth Solana Receiver program: owner of every `PriceUpdateV2` account (pushed feeds and posted updates alike).
 pub const PYTH_RECEIVER_ID: Pubkey = pubkey!("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
+
+/// Domain tag of the fair oracle's signed message (see `oracle::signed_price_message`).
+pub const PRICE_MESSAGE_TAG: &[u8] = b"TRADRBOT_PRICE_V1";
+/// A signed price may be dated at most this far past the cluster clock (clock drift between oracle and validators).
+pub const MAX_PRICE_FUTURE_SKEW: i64 = 10;

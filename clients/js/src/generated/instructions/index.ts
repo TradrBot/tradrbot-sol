@@ -23,6 +23,7 @@ export * from "./listMarket";
 export * from "./openPosition";
 export * from "./openRound";
 export * from "./payRewards";
+export * from "./postPrice";
 export * from "./proposeAdmin";
 export * from "./pushRewards";
 export * from "./registerSession";

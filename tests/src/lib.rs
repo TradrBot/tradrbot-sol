@@ -874,3 +874,138 @@ fn events_are_inner_instructions_to_the_program() {
     let found = meta.inner_instructions.iter().flatten().any(|inner| inner.instruction.data.starts_with(tag));
     assert!(found, "Deposited must be emitted as a self-CPI");
 }
+
+// ==================================================================== fair oracle (signed prices)
+
+use tradrbot_solana::oracle::{signed_price_message, PriceMessage};
+use tradrbot_solana::Role;
+
+const ED25519_PROGRAM: Pubkey = Pubkey::from_str_const("Ed25519SigVerify111111111111111111111111111");
+const INSTRUCTIONS_SYSVAR: Pubkey = Pubkey::from_str_const("Sysvar1nstructions1111111111111111111111111");
+
+fn signed_price_pda() -> Pubkey {
+    pda(&[SEED_PRICE, &BTC_FEED])
+}
+
+fn price_msg(usd: f64, publish_time: i64) -> PriceMessage {
+    let price = (usd * 1e8) as i64;
+    PriceMessage { feed_id: BTC_FEED, price, conf: (price / 10_000) as u64, expo: -8, publish_time }
+}
+
+/// The Ed25519 precompile instruction, key + signature + message all in its own data.
+fn ed25519_ix(signer: &Keypair, message: &[u8]) -> Instruction {
+    let sig = signer.sign_message(message);
+    let (key_off, sig_off, msg_off) = (16u16, 48u16, 112u16);
+    let mut d = vec![1u8, 0];
+    for v in [sig_off, u16::MAX, key_off, u16::MAX, msg_off, message.len() as u16, u16::MAX] {
+        d.extend_from_slice(&v.to_le_bytes());
+    }
+    d.extend_from_slice(signer.pubkey().as_ref());
+    d.extend_from_slice(sig.as_ref());
+    d.extend_from_slice(message);
+    Instruction { program_id: ED25519_PROGRAM, accounts: vec![], data: d }
+}
+
+fn post_price_ix(env: &Env, m: PriceMessage) -> Instruction {
+    Instruction {
+        program_id: tradrbot_solana::ID,
+        accounts: acc::PostPrice { payer: env.relayer.pubkey(), config: config_pda(), signed_price: signed_price_pda(), instructions: INSTRUCTIONS_SYSVAR, system_program: SYSTEM_PROGRAM }
+            .to_account_metas(None),
+        data: ix::PostPrice { p: m }.data(),
+    }
+}
+
+fn post(env: &mut Env, signer: &Keypair, m: PriceMessage) -> Result<(), String> {
+    let ixs = [ed25519_ix(signer, &signed_price_message(&m)), post_price_ix(env, m)];
+    let relayer = env.relayer.insecure_clone();
+    env.send(&ixs, &relayer, &[])
+}
+
+fn set_oracle_signer(env: &mut Env, key: Pubkey) {
+    admin_ix(env, ix::SetRole { role: Role::OracleSigner, account: key }.data());
+}
+
+fn signed_price(env: &Env) -> SignedPrice {
+    SignedPrice::try_deserialize(&mut env.svm.get_account(&signed_price_pda()).unwrap().data.as_slice()).unwrap()
+}
+
+#[test]
+fn signed_prices_trade_and_liquidate() {
+    let mut env = setup();
+    let oracle = Keypair::new();
+    set_oracle_signer(&mut env, oracle.pubkey());
+    env.fund_pool(10_000 * USD);
+    let alice = trader(&mut env, 101 * USD);
+    let pm = price_msg(60_000.0, env.now());
+    post(&mut env, &oracle, pm).unwrap();
+    env.price = signed_price_pda(); // trades now read the fair oracle's account
+    let id = env.open(&alice.pubkey(), &alice, true, 100 * USD, 100).unwrap();
+    assert_eq!(env.market().last_price, 60_000 * WAD);
+    env.warp(5);
+    let pm = price_msg(59_400.0, env.now());
+    post(&mut env, &oracle, pm).unwrap(); // -1% at 100x: past the trigger
+    let keeper = Keypair::new();
+    env.svm.airdrop(&keeper.pubkey(), 1_000_000_000).unwrap();
+    env.liquidate(id, &alice.pubkey(), &keeper).unwrap();
+    env.assert_solvent_books();
+}
+
+#[test]
+fn post_price_needs_the_signers_exact_signature() {
+    let mut env = setup();
+    let oracle = Keypair::new();
+    let m = price_msg(60_000.0, env.now());
+    // No signer set yet.
+    assert!(post(&mut env, &oracle, m).unwrap_err().contains("OracleSignerNotSet"));
+    set_oracle_signer(&mut env, oracle.pubkey());
+    // Someone else's key.
+    assert!(post(&mut env, &Keypair::new(), m).unwrap_err().contains("BadPriceSignature"));
+    // A genuine signature over a different price.
+    let tampered = PriceMessage { price: m.price * 2, ..m };
+    let ixs = [ed25519_ix(&oracle, &signed_price_message(&m)), post_price_ix(&env, tampered)];
+    let relayer = env.relayer.insecure_clone();
+    assert!(env.send(&ixs, &relayer, &[]).unwrap_err().contains("BadPriceSignature"));
+    // No precompile instruction at all.
+    let bare = post_price_ix(&env, m);
+    assert!(env.send(&[bare], &relayer, &[]).unwrap_err().contains("BadPriceSignature"));
+    // Dated in the future.
+    let future = price_msg(60_000.0, env.now() + 60);
+    assert!(post(&mut env, &oracle, future).unwrap_err().contains("PriceFromFuture"));
+    post(&mut env, &oracle, m).unwrap();
+    assert_eq!(signed_price(&env).price, m.price);
+}
+
+#[test]
+fn signed_prices_only_move_forward() {
+    let mut env = setup();
+    let oracle = Keypair::new();
+    set_oracle_signer(&mut env, oracle.pubkey());
+    let t = env.now();
+    post(&mut env, &oracle, price_msg(60_000.0, t)).unwrap();
+    // An older genuine print is a no-op, not an error (racing posters don't fail each other).
+    post(&mut env, &oracle, price_msg(61_000.0, t - 2)).unwrap();
+    assert_eq!((signed_price(&env).price, signed_price(&env).publish_time), (6_000_000_000_000, t));
+}
+
+#[test]
+fn rotating_the_signer_retires_its_prints() {
+    let mut env = setup();
+    let old = Keypair::new();
+    set_oracle_signer(&mut env, old.pubkey());
+    env.fund_pool(10_000 * USD);
+    let alice = trader(&mut env, 201 * USD);
+    let pm = price_msg(60_000.0, env.now());
+    post(&mut env, &old, pm).unwrap();
+    env.price = signed_price_pda();
+    let new = Keypair::new();
+    set_oracle_signer(&mut env, new.pubkey());
+    assert!(env.open(&alice.pubkey(), &alice, true, 100 * USD, 100).unwrap_err().contains("InvalidPriceAccount"));
+    // The old key can't post any more; the new one can, even at the same time.
+    let pm = price_msg(60_000.0, env.now());
+    assert!(post(&mut env, &old, pm).unwrap_err().contains("BadPriceSignature"));
+    let pm = price_msg(60_000.0, env.now());    post(&mut env, &new, pm).unwrap();
+    env.open(&alice.pubkey(), &alice, true, 100 * USD, 100).unwrap();
+    // Cleared: signed prices are off, Pyth still works.
+    set_oracle_signer(&mut env, Pubkey::default());
+    assert!(env.open(&alice.pubkey(), &alice, true, 100 * USD, 100).unwrap_err().contains("OracleSignerNotSet"));
+}

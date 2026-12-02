@@ -96,6 +96,8 @@ pub struct Config {
     pub round_open: bool,
     pub round_budget: u64,
     pub round_paid: u64,
+    // Fair oracle (median of public venues, signed off-chain): its ed25519 key. Default = off (Pyth only).
+    pub oracle_signer: Pubkey,
     pub bump: u8,
 }
 
@@ -175,5 +177,19 @@ pub struct QueueEntry {
     pub user: Pubkey,
     pub amount: u64,
     pub rent_payer: Pubkey,
+    pub bump: u8,
+}
+
+/// A price signed by the fair oracle (`config.oracle_signer`), posted by anyone with the signature through
+/// `post_price`. PDA ["price", feed_id]; the program reads it like a Pyth `PriceUpdateV2` (same feed ids).
+#[account]
+#[derive(InitSpace)]
+pub struct SignedPrice {
+    pub feed_id: [u8; 32],
+    pub signer: Pubkey, // must still be `config.oracle_signer` when read: rotating the key retires old prints
+    pub price: i64,
+    pub conf: u64,
+    pub expo: i32,
+    pub publish_time: i64,
     pub bump: u8,
 }
