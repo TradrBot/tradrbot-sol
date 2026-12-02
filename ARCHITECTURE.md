@@ -75,3 +75,8 @@ Calls (KOLs / communities) bring people and get a revenue share, so the database
 Moving chains (Robinhood → Solana, testnet → mainnet, wallet → email): the person links the new wallet to the old one
 with both signatures, the two users merge, and the **earlier** attribution keeps them. `GET /api/admin/calls` shows,
 per call, people, wallets per chain, Solana trades, volume and fees: the base for the revenue share (terms still to agree).
+
+Where the proof comes from in the app (`frontend/src/lib/calls.js`): a call link `?call=<code>` waits in the browser
+until sign-in. Wallet logins sign `callMessage` (one free signature after connecting). Email/Google logins send Privy's
+identity token to `POST /api/identity/privy`, which joins the email and the Privy wallets to the person and records
+the call with no prompt. Privy must have "identity tokens" on, and the indexer needs `PRIVY_APP_ID`.
