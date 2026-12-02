@@ -4,8 +4,8 @@
  * revenue share is owed per person, not per wallet.
  *
  * ONE database for every TradrBot app: Robinhood (mainnet + testnet) and Solana all write the `identity` schema of the
- * same Postgres (IDENTITY_DATABASE_URL). This file is identical in both repos (tradrbot: backend/indexer/src/identity,
- * tradrbot-sol: backend/src/indexer): change one, copy it to the other.
+ * same Postgres (IDENTITY_DATABASE_URL). This file is identical in both repos (tradrbot: backend/indexer/src/identity/identity.ts,
+ * tradrbot-sol: backend/src/indexer/identity.ts): change one, copy it to the other.
  *
  * Rules:
  * - A wallet belongs to one person. Wallets join a person only with proof: both wallets signing `linkMessage`, a
