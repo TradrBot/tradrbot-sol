@@ -50,6 +50,10 @@ export type RetireMarketInstruction<
   TAccountConfig extends string | AccountMeta<string> = string,
   TAccountMarket extends string | AccountMeta<string> = string,
   TAccountPriceUpdate extends string | AccountMeta<string> = string,
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -68,6 +72,12 @@ export type RetireMarketInstruction<
       TAccountPriceUpdate extends string
         ? ReadonlyAccount<TAccountPriceUpdate>
         : TAccountPriceUpdate,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -104,11 +114,15 @@ export type RetireMarketAsyncInput<
   TAccountConfig extends string = string,
   TAccountMarket extends string = string,
   TAccountPriceUpdate extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   signer: TransactionSigner<TAccountSigner>;
   config?: Address<TAccountConfig>;
   market: Address<TAccountMarket>;
   priceUpdate: Address<TAccountPriceUpdate>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export async function getRetireMarketInstructionAsync<
@@ -116,13 +130,17 @@ export async function getRetireMarketInstructionAsync<
   TAccountConfig extends string,
   TAccountMarket extends string,
   TAccountPriceUpdate extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: RetireMarketAsyncInput<
     TAccountSigner,
     TAccountConfig,
     TAccountMarket,
-    TAccountPriceUpdate
+    TAccountPriceUpdate,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
@@ -131,7 +149,9 @@ export async function getRetireMarketInstructionAsync<
     TAccountSigner,
     TAccountConfig,
     TAccountMarket,
-    TAccountPriceUpdate
+    TAccountPriceUpdate,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -144,6 +164,8 @@ export async function getRetireMarketInstructionAsync<
     config: { value: input.config ?? null, isWritable: false },
     market: { value: input.market ?? null, isWritable: true },
     priceUpdate: { value: input.priceUpdate ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -154,6 +176,14 @@ export async function getRetireMarketInstructionAsync<
   if (!accounts.config.value) {
     accounts.config.value = await findConfigPda();
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -162,6 +192,8 @@ export async function getRetireMarketInstructionAsync<
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.market),
       getAccountMeta(accounts.priceUpdate),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getRetireMarketInstructionDataEncoder().encode({}),
     programAddress,
@@ -170,7 +202,9 @@ export async function getRetireMarketInstructionAsync<
     TAccountSigner,
     TAccountConfig,
     TAccountMarket,
-    TAccountPriceUpdate
+    TAccountPriceUpdate,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -179,11 +213,15 @@ export type RetireMarketInput<
   TAccountConfig extends string = string,
   TAccountMarket extends string = string,
   TAccountPriceUpdate extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   signer: TransactionSigner<TAccountSigner>;
   config: Address<TAccountConfig>;
   market: Address<TAccountMarket>;
   priceUpdate: Address<TAccountPriceUpdate>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export function getRetireMarketInstruction<
@@ -191,13 +229,17 @@ export function getRetireMarketInstruction<
   TAccountConfig extends string,
   TAccountMarket extends string,
   TAccountPriceUpdate extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: RetireMarketInput<
     TAccountSigner,
     TAccountConfig,
     TAccountMarket,
-    TAccountPriceUpdate
+    TAccountPriceUpdate,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): RetireMarketInstruction<
@@ -205,7 +247,9 @@ export function getRetireMarketInstruction<
   TAccountSigner,
   TAccountConfig,
   TAccountMarket,
-  TAccountPriceUpdate
+  TAccountPriceUpdate,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -217,11 +261,23 @@ export function getRetireMarketInstruction<
     config: { value: input.config ?? null, isWritable: false },
     market: { value: input.market ?? null, isWritable: true },
     priceUpdate: { value: input.priceUpdate ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
     ResolvedAccount
   >;
+
+  // Resolve default values.
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -230,6 +286,8 @@ export function getRetireMarketInstruction<
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.market),
       getAccountMeta(accounts.priceUpdate),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getRetireMarketInstructionDataEncoder().encode({}),
     programAddress,
@@ -238,7 +296,9 @@ export function getRetireMarketInstruction<
     TAccountSigner,
     TAccountConfig,
     TAccountMarket,
-    TAccountPriceUpdate
+    TAccountPriceUpdate,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -252,6 +312,8 @@ export type ParsedRetireMarketInstruction<
     config: TAccountMetas[1];
     market: TAccountMetas[2];
     priceUpdate: TAccountMetas[3];
+    eventAuthority: TAccountMetas[4];
+    program: TAccountMetas[5];
   };
   data: RetireMarketInstructionData;
 };
@@ -264,7 +326,7 @@ export function parseRetireMarketInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedRetireMarketInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 4) {
+  if (instruction.accounts.length < 6) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -281,6 +343,8 @@ export function parseRetireMarketInstruction<
       config: getNextAccount(),
       market: getNextAccount(),
       priceUpdate: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getRetireMarketInstructionDataDecoder().decode(instruction.data),
   };

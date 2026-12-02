@@ -69,6 +69,10 @@ export type OpenPositionInstruction<
   TAccountPriceUpdate extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -103,6 +107,12 @@ export type OpenPositionInstruction<
       TAccountSystemProgram extends string
         ? ReadonlyAccount<TAccountSystemProgram>
         : TAccountSystemProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -173,6 +183,8 @@ export type OpenPositionAsyncInput<
   TAccountPosition extends string = string,
   TAccountPriceUpdate extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   executor: TransactionSigner<TAccountExecutor>;
   /** The wallet itself or one of its session keys. */
@@ -184,6 +196,8 @@ export type OpenPositionAsyncInput<
   position: Address<TAccountPosition>;
   priceUpdate: Address<TAccountPriceUpdate>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   user: OpenPositionInstructionDataArgs["user"];
   isLong: OpenPositionInstructionDataArgs["isLong"];
   margin: OpenPositionInstructionDataArgs["margin"];
@@ -202,6 +216,8 @@ export async function getOpenPositionInstructionAsync<
   TAccountPosition extends string,
   TAccountPriceUpdate extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: OpenPositionAsyncInput<
@@ -213,7 +229,9 @@ export async function getOpenPositionInstructionAsync<
     TAccountSession,
     TAccountPosition,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
@@ -227,7 +245,9 @@ export async function getOpenPositionInstructionAsync<
     TAccountSession,
     TAccountPosition,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -245,6 +265,8 @@ export async function getOpenPositionInstructionAsync<
     position: { value: input.position ?? null, isWritable: true },
     priceUpdate: { value: input.priceUpdate ?? null, isWritable: false },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -262,6 +284,14 @@ export async function getOpenPositionInstructionAsync<
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -275,6 +305,8 @@ export async function getOpenPositionInstructionAsync<
       getAccountMeta(accounts.position),
       getAccountMeta(accounts.priceUpdate),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getOpenPositionInstructionDataEncoder().encode(
       args as OpenPositionInstructionDataArgs,
@@ -290,7 +322,9 @@ export async function getOpenPositionInstructionAsync<
     TAccountSession,
     TAccountPosition,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -304,6 +338,8 @@ export type OpenPositionInput<
   TAccountPosition extends string = string,
   TAccountPriceUpdate extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   executor: TransactionSigner<TAccountExecutor>;
   /** The wallet itself or one of its session keys. */
@@ -315,6 +351,8 @@ export type OpenPositionInput<
   position: Address<TAccountPosition>;
   priceUpdate: Address<TAccountPriceUpdate>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   user: OpenPositionInstructionDataArgs["user"];
   isLong: OpenPositionInstructionDataArgs["isLong"];
   margin: OpenPositionInstructionDataArgs["margin"];
@@ -333,6 +371,8 @@ export function getOpenPositionInstruction<
   TAccountPosition extends string,
   TAccountPriceUpdate extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: OpenPositionInput<
@@ -344,7 +384,9 @@ export function getOpenPositionInstruction<
     TAccountSession,
     TAccountPosition,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): OpenPositionInstruction<
@@ -357,7 +399,9 @@ export function getOpenPositionInstruction<
   TAccountSession,
   TAccountPosition,
   TAccountPriceUpdate,
-  TAccountSystemProgram
+  TAccountSystemProgram,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -374,6 +418,8 @@ export function getOpenPositionInstruction<
     position: { value: input.position ?? null, isWritable: true },
     priceUpdate: { value: input.priceUpdate ?? null, isWritable: false },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -388,6 +434,14 @@ export function getOpenPositionInstruction<
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -401,6 +455,8 @@ export function getOpenPositionInstruction<
       getAccountMeta(accounts.position),
       getAccountMeta(accounts.priceUpdate),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getOpenPositionInstructionDataEncoder().encode(
       args as OpenPositionInstructionDataArgs,
@@ -416,7 +472,9 @@ export function getOpenPositionInstruction<
     TAccountSession,
     TAccountPosition,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -436,6 +494,8 @@ export type ParsedOpenPositionInstruction<
     position: TAccountMetas[6];
     priceUpdate: TAccountMetas[7];
     systemProgram: TAccountMetas[8];
+    eventAuthority: TAccountMetas[9];
+    program: TAccountMetas[10];
   };
   data: OpenPositionInstructionData;
 };
@@ -448,7 +508,7 @@ export function parseOpenPositionInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedOpenPositionInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 9) {
+  if (instruction.accounts.length < 11) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -476,6 +536,8 @@ export function parseOpenPositionInstruction<
       position: getNextAccount(),
       priceUpdate: getNextAccount(),
       systemProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getOpenPositionInstructionDataDecoder().decode(instruction.data),
   };

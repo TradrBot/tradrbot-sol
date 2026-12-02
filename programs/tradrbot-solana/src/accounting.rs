@@ -44,6 +44,7 @@ pub fn credit(cfg: &mut Config, user: &mut UserAccount, amount: u64) -> Result<(
 
 /// Where a close's queue entries go: up to two PDAs ["queue", position id, 0|1], created on demand (rent from `payer`).
 pub struct QueueSlots<'a, 'info> {
+    pub events: Events<'info>,
     pub position_id: u64,
     pub slots: Vec<&'a AccountInfo<'info>>,
     pub payer: &'a AccountInfo<'info>,
@@ -89,7 +90,7 @@ impl<'a, 'info> QueueSlots<'a, 'info> {
         if let Some(u) = queued_of_user {
             u.queued = add(u.queued, amount)?;
         }
-        emit!(PayoutQueued { index, user, amount });
+        self.events.emit(PayoutQueued { index, user, amount })?;
         Ok(())
     }
 }
@@ -103,7 +104,7 @@ fn queue_dev_fee(cfg: &mut Config, slots: &mut QueueSlots, position_id: u64, fee
     cfg.tracked_lp = cfg.tracked_lp.checked_sub(as_i64(dev_share)?).ok_or(error!(ErrorCode::MathOverflow))?;
     let dev = cfg.dev_fee_recipient;
     slots.enqueue(cfg, dev, dev_share, None)?;
-    emit!(DevFeeQueued { position_id, amount: dev_share });
+    slots.events.emit(DevFeeQueued { position_id, amount: dev_share })?;
     Ok(())
 }
 

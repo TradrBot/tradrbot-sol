@@ -62,6 +62,10 @@ export type RegisterSessionInstruction<
   TAccountSession extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -83,6 +87,12 @@ export type RegisterSessionInstruction<
       TAccountSystemProgram extends string
         ? ReadonlyAccount<TAccountSystemProgram>
         : TAccountSystemProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -133,12 +143,16 @@ export type RegisterSessionAsyncInput<
   TAccountUserAccount extends string = string,
   TAccountSession extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   payer: TransactionSigner<TAccountPayer>;
   user: TransactionSigner<TAccountUser>;
   userAccount?: Address<TAccountUserAccount>;
   session?: Address<TAccountSession>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   key: RegisterSessionInstructionDataArgs["key"];
   expiry: RegisterSessionInstructionDataArgs["expiry"];
 };
@@ -149,6 +163,8 @@ export async function getRegisterSessionInstructionAsync<
   TAccountUserAccount extends string,
   TAccountSession extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: RegisterSessionAsyncInput<
@@ -156,7 +172,9 @@ export async function getRegisterSessionInstructionAsync<
     TAccountUser,
     TAccountUserAccount,
     TAccountSession,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
@@ -166,7 +184,9 @@ export async function getRegisterSessionInstructionAsync<
     TAccountUser,
     TAccountUserAccount,
     TAccountSession,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -180,6 +200,8 @@ export async function getRegisterSessionInstructionAsync<
     userAccount: { value: input.userAccount ?? null, isWritable: false },
     session: { value: input.session ?? null, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -205,6 +227,14 @@ export async function getRegisterSessionInstructionAsync<
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -214,6 +244,8 @@ export async function getRegisterSessionInstructionAsync<
       getAccountMeta(accounts.userAccount),
       getAccountMeta(accounts.session),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getRegisterSessionInstructionDataEncoder().encode(
       args as RegisterSessionInstructionDataArgs,
@@ -225,7 +257,9 @@ export async function getRegisterSessionInstructionAsync<
     TAccountUser,
     TAccountUserAccount,
     TAccountSession,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -235,12 +269,16 @@ export type RegisterSessionInput<
   TAccountUserAccount extends string = string,
   TAccountSession extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   payer: TransactionSigner<TAccountPayer>;
   user: TransactionSigner<TAccountUser>;
   userAccount: Address<TAccountUserAccount>;
   session: Address<TAccountSession>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   key: RegisterSessionInstructionDataArgs["key"];
   expiry: RegisterSessionInstructionDataArgs["expiry"];
 };
@@ -251,6 +289,8 @@ export function getRegisterSessionInstruction<
   TAccountUserAccount extends string,
   TAccountSession extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: RegisterSessionInput<
@@ -258,7 +298,9 @@ export function getRegisterSessionInstruction<
     TAccountUser,
     TAccountUserAccount,
     TAccountSession,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): RegisterSessionInstruction<
@@ -267,7 +309,9 @@ export function getRegisterSessionInstruction<
   TAccountUser,
   TAccountUserAccount,
   TAccountSession,
-  TAccountSystemProgram
+  TAccountSystemProgram,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -280,6 +324,8 @@ export function getRegisterSessionInstruction<
     userAccount: { value: input.userAccount ?? null, isWritable: false },
     session: { value: input.session ?? null, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -294,6 +340,14 @@ export function getRegisterSessionInstruction<
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -303,6 +357,8 @@ export function getRegisterSessionInstruction<
       getAccountMeta(accounts.userAccount),
       getAccountMeta(accounts.session),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getRegisterSessionInstructionDataEncoder().encode(
       args as RegisterSessionInstructionDataArgs,
@@ -314,7 +370,9 @@ export function getRegisterSessionInstruction<
     TAccountUser,
     TAccountUserAccount,
     TAccountSession,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -329,6 +387,8 @@ export type ParsedRegisterSessionInstruction<
     userAccount: TAccountMetas[2];
     session: TAccountMetas[3];
     systemProgram: TAccountMetas[4];
+    eventAuthority: TAccountMetas[5];
+    program: TAccountMetas[6];
   };
   data: RegisterSessionInstructionData;
 };
@@ -341,7 +401,7 @@ export function parseRegisterSessionInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedRegisterSessionInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 5) {
+  if (instruction.accounts.length < 7) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -359,6 +419,8 @@ export function parseRegisterSessionInstruction<
       userAccount: getNextAccount(),
       session: getNextAccount(),
       systemProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getRegisterSessionInstructionDataDecoder().decode(instruction.data),
   };

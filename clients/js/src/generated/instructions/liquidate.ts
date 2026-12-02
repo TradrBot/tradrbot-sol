@@ -51,6 +51,10 @@ export type LiquidateInstruction<
   TAccountPosition extends string | AccountMeta<string> = string,
   TAccountRentPayer extends string | AccountMeta<string> = string,
   TAccountPriceUpdate extends string | AccountMeta<string> = string,
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -78,6 +82,12 @@ export type LiquidateInstruction<
       TAccountPriceUpdate extends string
         ? ReadonlyAccount<TAccountPriceUpdate>
         : TAccountPriceUpdate,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -117,6 +127,8 @@ export type LiquidateAsyncInput<
   TAccountPosition extends string = string,
   TAccountRentPayer extends string = string,
   TAccountPriceUpdate extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   keeper: TransactionSigner<TAccountKeeper>;
   config?: Address<TAccountConfig>;
@@ -125,6 +137,8 @@ export type LiquidateAsyncInput<
   position: Address<TAccountPosition>;
   rentPayer: Address<TAccountRentPayer>;
   priceUpdate: Address<TAccountPriceUpdate>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export async function getLiquidateInstructionAsync<
@@ -135,6 +149,8 @@ export async function getLiquidateInstructionAsync<
   TAccountPosition extends string,
   TAccountRentPayer extends string,
   TAccountPriceUpdate extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: LiquidateAsyncInput<
@@ -144,7 +160,9 @@ export async function getLiquidateInstructionAsync<
     TAccountUserAccount,
     TAccountPosition,
     TAccountRentPayer,
-    TAccountPriceUpdate
+    TAccountPriceUpdate,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
@@ -156,7 +174,9 @@ export async function getLiquidateInstructionAsync<
     TAccountUserAccount,
     TAccountPosition,
     TAccountRentPayer,
-    TAccountPriceUpdate
+    TAccountPriceUpdate,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -172,6 +192,8 @@ export async function getLiquidateInstructionAsync<
     position: { value: input.position ?? null, isWritable: true },
     rentPayer: { value: input.rentPayer ?? null, isWritable: true },
     priceUpdate: { value: input.priceUpdate ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -181,6 +203,14 @@ export async function getLiquidateInstructionAsync<
   // Resolve default values.
   if (!accounts.config.value) {
     accounts.config.value = await findConfigPda();
+  }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
   }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
@@ -193,6 +223,8 @@ export async function getLiquidateInstructionAsync<
       getAccountMeta(accounts.position),
       getAccountMeta(accounts.rentPayer),
       getAccountMeta(accounts.priceUpdate),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getLiquidateInstructionDataEncoder().encode({}),
     programAddress,
@@ -204,7 +236,9 @@ export async function getLiquidateInstructionAsync<
     TAccountUserAccount,
     TAccountPosition,
     TAccountRentPayer,
-    TAccountPriceUpdate
+    TAccountPriceUpdate,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -216,6 +250,8 @@ export type LiquidateInput<
   TAccountPosition extends string = string,
   TAccountRentPayer extends string = string,
   TAccountPriceUpdate extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   keeper: TransactionSigner<TAccountKeeper>;
   config: Address<TAccountConfig>;
@@ -224,6 +260,8 @@ export type LiquidateInput<
   position: Address<TAccountPosition>;
   rentPayer: Address<TAccountRentPayer>;
   priceUpdate: Address<TAccountPriceUpdate>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export function getLiquidateInstruction<
@@ -234,6 +272,8 @@ export function getLiquidateInstruction<
   TAccountPosition extends string,
   TAccountRentPayer extends string,
   TAccountPriceUpdate extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: LiquidateInput<
@@ -243,7 +283,9 @@ export function getLiquidateInstruction<
     TAccountUserAccount,
     TAccountPosition,
     TAccountRentPayer,
-    TAccountPriceUpdate
+    TAccountPriceUpdate,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): LiquidateInstruction<
@@ -254,7 +296,9 @@ export function getLiquidateInstruction<
   TAccountUserAccount,
   TAccountPosition,
   TAccountRentPayer,
-  TAccountPriceUpdate
+  TAccountPriceUpdate,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -269,11 +313,23 @@ export function getLiquidateInstruction<
     position: { value: input.position ?? null, isWritable: true },
     rentPayer: { value: input.rentPayer ?? null, isWritable: true },
     priceUpdate: { value: input.priceUpdate ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
     ResolvedAccount
   >;
+
+  // Resolve default values.
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -285,6 +341,8 @@ export function getLiquidateInstruction<
       getAccountMeta(accounts.position),
       getAccountMeta(accounts.rentPayer),
       getAccountMeta(accounts.priceUpdate),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getLiquidateInstructionDataEncoder().encode({}),
     programAddress,
@@ -296,7 +354,9 @@ export function getLiquidateInstruction<
     TAccountUserAccount,
     TAccountPosition,
     TAccountRentPayer,
-    TAccountPriceUpdate
+    TAccountPriceUpdate,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -313,6 +373,8 @@ export type ParsedLiquidateInstruction<
     position: TAccountMetas[4];
     rentPayer: TAccountMetas[5];
     priceUpdate: TAccountMetas[6];
+    eventAuthority: TAccountMetas[7];
+    program: TAccountMetas[8];
   };
   data: LiquidateInstructionData;
 };
@@ -325,7 +387,7 @@ export function parseLiquidateInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedLiquidateInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 7) {
+  if (instruction.accounts.length < 9) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -345,6 +407,8 @@ export function parseLiquidateInstruction<
       position: getNextAccount(),
       rentPayer: getNextAccount(),
       priceUpdate: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getLiquidateInstructionDataDecoder().decode(instruction.data),
   };

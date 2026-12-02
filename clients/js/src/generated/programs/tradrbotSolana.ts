@@ -21,6 +21,7 @@ import {
   parseClaimDevFeesInstruction,
   parseClosePositionInstruction,
   parseCloseRoundInstruction,
+  parseCloseStaleSessionInstruction,
   parseCreateUserAccountInstruction,
   parseDepositInstruction,
   parseEscapeCloseInstruction,
@@ -54,6 +55,7 @@ import {
   type ParsedClaimDevFeesInstruction,
   type ParsedClosePositionInstruction,
   type ParsedCloseRoundInstruction,
+  type ParsedCloseStaleSessionInstruction,
   type ParsedCreateUserAccountInstruction,
   type ParsedDepositInstruction,
   type ParsedEscapeCloseInstruction,
@@ -165,6 +167,7 @@ export enum TradrbotSolanaInstruction {
   ClaimDevFees,
   ClosePosition,
   CloseRound,
+  CloseStaleSession,
   CreateUserAccount,
   Deposit,
   EscapeClose,
@@ -243,6 +246,17 @@ export function identifyTradrbotSolanaInstruction(
     )
   ) {
     return TradrbotSolanaInstruction.CloseRound;
+  }
+  if (
+    containsBytes(
+      data,
+      fixEncoderSize(getBytesEncoder(), 8).encode(
+        new Uint8Array([100, 227, 92, 45, 127, 206, 150, 113]),
+      ),
+      0,
+    )
+  ) {
+    return TradrbotSolanaInstruction.CloseStaleSession;
   }
   if (
     containsBytes(
@@ -584,6 +598,9 @@ export type ParsedTradrbotSolanaInstruction<
       instructionType: TradrbotSolanaInstruction.CloseRound;
     } & ParsedCloseRoundInstruction<TProgram>)
   | ({
+      instructionType: TradrbotSolanaInstruction.CloseStaleSession;
+    } & ParsedCloseStaleSessionInstruction<TProgram>)
+  | ({
       instructionType: TradrbotSolanaInstruction.CreateUserAccount;
     } & ParsedCreateUserAccountInstruction<TProgram>)
   | ({
@@ -702,6 +719,13 @@ export function parseTradrbotSolanaInstruction<TProgram extends string>(
       return {
         instructionType: TradrbotSolanaInstruction.CloseRound,
         ...parseCloseRoundInstruction(instruction),
+      };
+    }
+    case TradrbotSolanaInstruction.CloseStaleSession: {
+      assertIsInstructionWithAccounts(instruction);
+      return {
+        instructionType: TradrbotSolanaInstruction.CloseStaleSession,
+        ...parseCloseStaleSessionInstruction(instruction),
       };
     }
     case TradrbotSolanaInstruction.CreateUserAccount: {

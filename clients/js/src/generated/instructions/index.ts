@@ -10,6 +10,7 @@ export * from "./acceptAdmin";
 export * from "./claimDevFees";
 export * from "./closePosition";
 export * from "./closeRound";
+export * from "./closeStaleSession";
 export * from "./createUserAccount";
 export * from "./deposit";
 export * from "./escapeClose";

@@ -24,6 +24,7 @@ import {
   type Instruction,
   type InstructionWithAccounts,
   type InstructionWithData,
+  type ReadonlyAccount,
   type ReadonlySignerAccount,
   type ReadonlyUint8Array,
   type TransactionSigner,
@@ -51,6 +52,10 @@ export type RevokeAllSessionsInstruction<
   TProgram extends string = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
   TAccountUser extends string | AccountMeta<string> = string,
   TAccountUserAccount extends string | AccountMeta<string> = string,
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -62,6 +67,12 @@ export type RevokeAllSessionsInstruction<
       TAccountUserAccount extends string
         ? WritableAccount<TAccountUserAccount>
         : TAccountUserAccount,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -98,23 +109,36 @@ export function getRevokeAllSessionsInstructionDataCodec(): FixedSizeCodec<
 export type RevokeAllSessionsAsyncInput<
   TAccountUser extends string = string,
   TAccountUserAccount extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   user: TransactionSigner<TAccountUser>;
   userAccount?: Address<TAccountUserAccount>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export async function getRevokeAllSessionsInstructionAsync<
   TAccountUser extends string,
   TAccountUserAccount extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
-  input: RevokeAllSessionsAsyncInput<TAccountUser, TAccountUserAccount>,
+  input: RevokeAllSessionsAsyncInput<
+    TAccountUser,
+    TAccountUserAccount,
+    TAccountEventAuthority,
+    TAccountProgram
+  >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
   RevokeAllSessionsInstruction<
     TProgramAddress,
     TAccountUser,
-    TAccountUserAccount
+    TAccountUserAccount,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -125,6 +149,8 @@ export async function getRevokeAllSessionsInstructionAsync<
   const originalAccounts = {
     user: { value: input.user ?? null, isWritable: false },
     userAccount: { value: input.userAccount ?? null, isWritable: true },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -137,41 +163,66 @@ export async function getRevokeAllSessionsInstructionAsync<
       user: expectAddress(accounts.user.value),
     });
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
       getAccountMeta(accounts.user),
       getAccountMeta(accounts.userAccount),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getRevokeAllSessionsInstructionDataEncoder().encode({}),
     programAddress,
   } as RevokeAllSessionsInstruction<
     TProgramAddress,
     TAccountUser,
-    TAccountUserAccount
+    TAccountUserAccount,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
 export type RevokeAllSessionsInput<
   TAccountUser extends string = string,
   TAccountUserAccount extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   user: TransactionSigner<TAccountUser>;
   userAccount: Address<TAccountUserAccount>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export function getRevokeAllSessionsInstruction<
   TAccountUser extends string,
   TAccountUserAccount extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
-  input: RevokeAllSessionsInput<TAccountUser, TAccountUserAccount>,
+  input: RevokeAllSessionsInput<
+    TAccountUser,
+    TAccountUserAccount,
+    TAccountEventAuthority,
+    TAccountProgram
+  >,
   config?: { programAddress?: TProgramAddress },
 ): RevokeAllSessionsInstruction<
   TProgramAddress,
   TAccountUser,
-  TAccountUserAccount
+  TAccountUserAccount,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -181,24 +232,40 @@ export function getRevokeAllSessionsInstruction<
   const originalAccounts = {
     user: { value: input.user ?? null, isWritable: false },
     userAccount: { value: input.userAccount ?? null, isWritable: true },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
     ResolvedAccount
   >;
 
+  // Resolve default values.
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
+
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
       getAccountMeta(accounts.user),
       getAccountMeta(accounts.userAccount),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getRevokeAllSessionsInstructionDataEncoder().encode({}),
     programAddress,
   } as RevokeAllSessionsInstruction<
     TProgramAddress,
     TAccountUser,
-    TAccountUserAccount
+    TAccountUserAccount,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -210,6 +277,8 @@ export type ParsedRevokeAllSessionsInstruction<
   accounts: {
     user: TAccountMetas[0];
     userAccount: TAccountMetas[1];
+    eventAuthority: TAccountMetas[2];
+    program: TAccountMetas[3];
   };
   data: RevokeAllSessionsInstructionData;
 };
@@ -222,7 +291,7 @@ export function parseRevokeAllSessionsInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedRevokeAllSessionsInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 2) {
+  if (instruction.accounts.length < 4) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -234,7 +303,12 @@ export function parseRevokeAllSessionsInstruction<
   };
   return {
     programAddress: instruction.programAddress,
-    accounts: { user: getNextAccount(), userAccount: getNextAccount() },
+    accounts: {
+      user: getNextAccount(),
+      userAccount: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
+    },
     data: getRevokeAllSessionsInstructionDataDecoder().decode(instruction.data),
   };
 }

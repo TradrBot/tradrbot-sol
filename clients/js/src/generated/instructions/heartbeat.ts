@@ -24,6 +24,7 @@ import {
   type Instruction,
   type InstructionWithAccounts,
   type InstructionWithData,
+  type ReadonlyAccount,
   type ReadonlySignerAccount,
   type ReadonlyUint8Array,
   type TransactionSigner,
@@ -45,6 +46,10 @@ export type HeartbeatInstruction<
   TProgram extends string = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
   TAccountExecutor extends string | AccountMeta<string> = string,
   TAccountConfig extends string | AccountMeta<string> = string,
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -57,6 +62,12 @@ export type HeartbeatInstruction<
       TAccountConfig extends string
         ? WritableAccount<TAccountConfig>
         : TAccountConfig,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -91,20 +102,37 @@ export function getHeartbeatInstructionDataCodec(): FixedSizeCodec<
 export type HeartbeatAsyncInput<
   TAccountExecutor extends string = string,
   TAccountConfig extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   executor: TransactionSigner<TAccountExecutor>;
   config?: Address<TAccountConfig>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export async function getHeartbeatInstructionAsync<
   TAccountExecutor extends string,
   TAccountConfig extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
-  input: HeartbeatAsyncInput<TAccountExecutor, TAccountConfig>,
+  input: HeartbeatAsyncInput<
+    TAccountExecutor,
+    TAccountConfig,
+    TAccountEventAuthority,
+    TAccountProgram
+  >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
-  HeartbeatInstruction<TProgramAddress, TAccountExecutor, TAccountConfig>
+  HeartbeatInstruction<
+    TProgramAddress,
+    TAccountExecutor,
+    TAccountConfig,
+    TAccountEventAuthority,
+    TAccountProgram
+  >
 > {
   // Program address.
   const programAddress =
@@ -114,6 +142,8 @@ export async function getHeartbeatInstructionAsync<
   const originalAccounts = {
     executor: { value: input.executor ?? null, isWritable: false },
     config: { value: input.config ?? null, isWritable: true },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -124,34 +154,67 @@ export async function getHeartbeatInstructionAsync<
   if (!accounts.config.value) {
     accounts.config.value = await findConfigPda();
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
       getAccountMeta(accounts.executor),
       getAccountMeta(accounts.config),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getHeartbeatInstructionDataEncoder().encode({}),
     programAddress,
-  } as HeartbeatInstruction<TProgramAddress, TAccountExecutor, TAccountConfig>);
+  } as HeartbeatInstruction<
+    TProgramAddress,
+    TAccountExecutor,
+    TAccountConfig,
+    TAccountEventAuthority,
+    TAccountProgram
+  >);
 }
 
 export type HeartbeatInput<
   TAccountExecutor extends string = string,
   TAccountConfig extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   executor: TransactionSigner<TAccountExecutor>;
   config: Address<TAccountConfig>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export function getHeartbeatInstruction<
   TAccountExecutor extends string,
   TAccountConfig extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
-  input: HeartbeatInput<TAccountExecutor, TAccountConfig>,
+  input: HeartbeatInput<
+    TAccountExecutor,
+    TAccountConfig,
+    TAccountEventAuthority,
+    TAccountProgram
+  >,
   config?: { programAddress?: TProgramAddress },
-): HeartbeatInstruction<TProgramAddress, TAccountExecutor, TAccountConfig> {
+): HeartbeatInstruction<
+  TProgramAddress,
+  TAccountExecutor,
+  TAccountConfig,
+  TAccountEventAuthority,
+  TAccountProgram
+> {
   // Program address.
   const programAddress =
     config?.programAddress ?? TRADRBOT_SOLANA_PROGRAM_ADDRESS;
@@ -160,21 +223,41 @@ export function getHeartbeatInstruction<
   const originalAccounts = {
     executor: { value: input.executor ?? null, isWritable: false },
     config: { value: input.config ?? null, isWritable: true },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
     ResolvedAccount
   >;
 
+  // Resolve default values.
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
+
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
       getAccountMeta(accounts.executor),
       getAccountMeta(accounts.config),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getHeartbeatInstructionDataEncoder().encode({}),
     programAddress,
-  } as HeartbeatInstruction<TProgramAddress, TAccountExecutor, TAccountConfig>);
+  } as HeartbeatInstruction<
+    TProgramAddress,
+    TAccountExecutor,
+    TAccountConfig,
+    TAccountEventAuthority,
+    TAccountProgram
+  >);
 }
 
 export type ParsedHeartbeatInstruction<
@@ -185,6 +268,8 @@ export type ParsedHeartbeatInstruction<
   accounts: {
     executor: TAccountMetas[0];
     config: TAccountMetas[1];
+    eventAuthority: TAccountMetas[2];
+    program: TAccountMetas[3];
   };
   data: HeartbeatInstructionData;
 };
@@ -197,7 +282,7 @@ export function parseHeartbeatInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedHeartbeatInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 2) {
+  if (instruction.accounts.length < 4) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -209,7 +294,12 @@ export function parseHeartbeatInstruction<
   };
   return {
     programAddress: instruction.programAddress,
-    accounts: { executor: getNextAccount(), config: getNextAccount() },
+    accounts: {
+      executor: getNextAccount(),
+      config: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
+    },
     data: getHeartbeatInstructionDataDecoder().decode(instruction.data),
   };
 }

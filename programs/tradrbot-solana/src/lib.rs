@@ -74,6 +74,7 @@ pub mod tradrbot_solana {
     // ============================================================ admin
 
     pub fn initialize(ctx: Context<Initialize>, p: InitParams) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         require!(ctx.accounts.collateral_mint.decimals == COLLATERAL_DECIMALS, ErrorCode::InvalidConfig);
         validate_fees(&p.fees)?;
         validate_limits(&p.limits)?;
@@ -95,7 +96,7 @@ pub mod tradrbot_solana {
         cfg.limits = p.limits;
         cfg.last_executor_activity = Clock::get()?.unix_timestamp;
         cfg.bump = ctx.bumps.config;
-        emit!(ConfigUpdated {});
+        ev.emit(ConfigUpdated {})?;
         Ok(())
     }
 
@@ -106,14 +107,16 @@ pub mod tradrbot_solana {
     }
 
     pub fn accept_admin(ctx: Context<AcceptAdmin>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &mut ctx.accounts.config;
         cfg.admin = cfg.pending_admin;
         cfg.pending_admin = Pubkey::default();
-        emit!(ConfigUpdated {});
+        ev.emit(ConfigUpdated {})?;
         Ok(())
     }
 
     pub fn set_role(ctx: Context<AdminOnly>, role: Role, account: Pubkey) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         require_keys_neq!(account, Pubkey::default(), ErrorCode::InvalidConfig);
         let cfg = &mut ctx.accounts.config;
         match role {
@@ -124,42 +127,47 @@ pub mod tradrbot_solana {
             Role::DevFeeRecipient => cfg.dev_fee_recipient = account,
             Role::Distributor => cfg.distributor = account,
         }
-        emit!(ConfigUpdated {});
+        ev.emit(ConfigUpdated {})?;
         Ok(())
     }
 
     pub fn set_fees(ctx: Context<AdminOnly>, fees: Fees) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         validate_fees(&fees)?;
         ctx.accounts.config.fees = fees;
-        emit!(ConfigUpdated {});
+        ev.emit(ConfigUpdated {})?;
         Ok(())
     }
 
     pub fn set_limits(ctx: Context<AdminOnly>, limits: Limits) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         validate_limits(&limits)?;
         ctx.accounts.config.limits = limits;
-        emit!(ConfigUpdated {});
+        ev.emit(ConfigUpdated {})?;
         Ok(())
     }
 
     /// Fee for positions opened by agent keys (wins, losses and liquidations alike). 0 = regular fees.
     pub fn set_agent_fee(ctx: Context<AdminOnly>, bps: u16) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         require!(bps <= MAX_FEE_BPS, ErrorCode::InvalidConfig);
         ctx.accounts.config.agent_fee_bps = bps;
-        emit!(ConfigUpdated {});
+        ev.emit(ConfigUpdated {})?;
         Ok(())
     }
 
     /// A share of the margin per day a position stays open, charged on close.
     pub fn set_hold_fee(ctx: Context<AdminOnly>, bps_per_day: u16) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         require!(bps_per_day <= MAX_HOLD_FEE_BPS_PER_DAY, ErrorCode::InvalidConfig);
         ctx.accounts.config.hold_fee_bps_per_day = bps_per_day;
-        emit!(ConfigUpdated {});
+        ev.emit(ConfigUpdated {})?;
         Ok(())
     }
 
     /// Guardian or admin pauses opens; only the admin unpauses.
     pub fn set_trading_paused(ctx: Context<GuardianOrAdmin>, paused: bool) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &mut ctx.accounts.config;
         let who = ctx.accounts.signer.key();
         if paused {
@@ -168,11 +176,12 @@ pub mod tradrbot_solana {
             require_keys_eq!(who, cfg.admin, ErrorCode::NotAdmin);
         }
         cfg.trading_paused = paused;
-        emit!(ConfigUpdated {});
+        ev.emit(ConfigUpdated {})?;
         Ok(())
     }
 
     pub fn list_market(ctx: Context<ListMarket>, id: u32, feed_id: [u8; 32], max_age: u32, config: MarketConfig, risk: MarketRisk) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         require!(feed_id != [0u8; 32] && max_age > 0 && max_age <= 3600, ErrorCode::InvalidConfig);
         validate_market_config(&config)?;
         let m = &mut ctx.accounts.market;
@@ -182,32 +191,35 @@ pub mod tradrbot_solana {
         m.config = config;
         m.risk = risk;
         m.bump = ctx.bumps.market;
-        emit!(MarketListed { market: id });
+        ev.emit(MarketListed { market: id })?;
         Ok(())
     }
 
     pub fn set_market_config(ctx: Context<AdminMarket>, config: MarketConfig, max_age: u32) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         validate_market_config(&config)?;
         require!(max_age > 0 && max_age <= 3600, ErrorCode::InvalidConfig);
         let m = &mut ctx.accounts.market;
         m.config = config;
         m.max_age = max_age;
-        emit!(MarketUpdated { market: m.id });
+        ev.emit(MarketUpdated { market: m.id })?;
         Ok(())
     }
 
     /// Market keeper (or admin) scales OI caps and sizes with the pool.
     pub fn set_market_risk(ctx: Context<KeeperMarket>, risk: MarketRisk) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &ctx.accounts.config;
         let who = ctx.accounts.signer.key();
         require!(who == cfg.market_keeper || who == cfg.admin, ErrorCode::NotMarketKeeper);
         ctx.accounts.market.risk = risk;
-        emit!(MarketUpdated { market: ctx.accounts.market.id });
+        ev.emit(MarketUpdated { market: ctx.accounts.market.id })?;
         Ok(())
     }
 
     /// Permanently retires a market: no new opens; closes and liquidations use the frozen price.
     pub fn retire_market(ctx: Context<RetireMarket>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &ctx.accounts.config;
         let who = ctx.accounts.signer.key();
         require!(who == cfg.guardian || who == cfg.admin, ErrorCode::NotGuardian);
@@ -218,18 +230,19 @@ pub mod tradrbot_solana {
         require!(oracle::is_confident(&p, m.config.max_conf_bps), ErrorCode::PriceUncertain);
         m.retired = true;
         m.frozen_price = p.price;
-        emit!(MarketRetired { market: m.id, frozen_price: p.price });
+        ev.emit(MarketRetired { market: m.id, frozen_price: p.price })?;
         Ok(())
     }
 
     /// Marks (or unmarks) a session key as an AI agent's key. Registrar or admin.
     pub fn set_agent_key(ctx: Context<SetAgentKey>, is_agent: bool) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &ctx.accounts.config;
         let who = ctx.accounts.signer.key();
         require!(who == cfg.agent_registrar || who == cfg.admin, ErrorCode::NotAgentRegistrar);
         let s = &mut ctx.accounts.session;
         s.is_agent = is_agent;
-        emit!(AgentKeySet { user: s.user, key: s.key, is_agent });
+        ev.emit(AgentKeySet { user: s.user, key: s.key, is_agent })?;
         Ok(())
     }
 
@@ -246,6 +259,7 @@ pub mod tradrbot_solana {
     /// Deposit from the user's token account. The first deposit pays the one-time activation fee.
     /// The relayer can be the fee payer (`payer`), so the user needs no SOL.
     pub fn deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let received = pull_into_vault(
             &ctx.accounts.token_program,
             &ctx.accounts.user_token,
@@ -268,12 +282,13 @@ pub mod tradrbot_solana {
         }
         require!(received >= add(fee, cfg.limits.min_deposit)?, ErrorCode::BelowMinimum);
         credit(cfg, u, received - fee)?;
-        emit!(Deposited { user: u.owner, amount: received, activation_fee: fee });
+        ev.emit(Deposited { user: u.owner, amount: received, activation_fee: fee })?;
         Ok(())
     }
 
     /// Withdraw to any token account of the collateral. Needs the wallet's signature (never a session key).
     pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &mut ctx.accounts.config;
         let u = &mut ctx.accounts.user_account;
         require!(amount > 0 && amount <= u.balance, ErrorCode::InsufficientBalance);
@@ -290,12 +305,13 @@ pub mod tradrbot_solana {
             bump,
             amount,
         )?;
-        emit!(Withdrawn { user: ctx.accounts.user.key(), to: ctx.accounts.to.key(), amount });
+        ev.emit(Withdrawn { user: ctx.accounts.user.key(), to: ctx.accounts.to.key(), amount })?;
         Ok(())
     }
 
     /// Registers (or renews) a session key that can open and close for the wallet until `expiry`.
     pub fn register_session(ctx: Context<RegisterSession>, key: Pubkey, expiry: i64) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let now = Clock::get()?.unix_timestamp;
         require!(expiry > now && expiry <= now + SESSION_MAX_DURATION, ErrorCode::InvalidExpiry);
         require_keys_neq!(key, Pubkey::default(), ErrorCode::InvalidSigner);
@@ -311,26 +327,40 @@ pub mod tradrbot_solana {
         }
         s.expiry = expiry;
         s.epoch = u.session_epoch;
-        emit!(SessionRegistered { user: s.user, key, expiry });
+        ev.emit(SessionRegistered { user: s.user, key, expiry })?;
         Ok(())
     }
 
     pub fn revoke_session(ctx: Context<RevokeSession>) -> Result<()> {
-        emit!(SessionRevoked { user: ctx.accounts.session.user, key: ctx.accounts.session.key });
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
+        ev.emit(SessionRevoked { user: ctx.accounts.session.user, key: ctx.accounts.session.key })?;
+        Ok(())
+    }
+
+    /// Anyone can close a session that no longer works (expired, or killed by `revoke_all_sessions`): the rent goes
+    /// back to whoever paid it, so dead sessions never strand the relayer's SOL.
+    pub fn close_stale_session(ctx: Context<CloseStaleSession>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
+        let s = &ctx.accounts.session;
+        let live = s.expiry > Clock::get()?.unix_timestamp && s.epoch == ctx.accounts.user_account.session_epoch;
+        require!(!live, ErrorCode::SessionLive);
+        ev.emit(SessionRevoked { user: s.user, key: s.key })?;
         Ok(())
     }
 
     /// Kills every session key of the wallet at once.
     pub fn revoke_all_sessions(ctx: Context<RevokeAllSessions>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let u = &mut ctx.accounts.user_account;
         u.session_epoch = u.session_epoch.checked_add(1).ok_or(error!(ErrorCode::MathOverflow))?;
-        emit!(AllSessionsRevoked { user: u.owner, epoch: u.session_epoch });
+        ev.emit(AllSessionsRevoked { user: u.owner, epoch: u.session_epoch })?;
         Ok(())
     }
 
     // ============================================================ trading (relayer)
 
     pub fn open_position(ctx: Context<OpenPosition>, p: OpenParams) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
         let m = &mut ctx.accounts.market;
@@ -397,7 +427,7 @@ pub mod tradrbot_solana {
         m.last_price = px.price;
         m.last_price_time = now;
 
-        emit!(PositionOpened { position_id: id, position: pos.key(), user: u.owner, market: m.id, is_long: p.is_long, margin: p.margin, leverage: p.leverage, entry_price: px.price, liq_buffer_bps: pos.liq_buffer_bps, agent });
+        ev.emit(PositionOpened { position_id: id, position: pos.key(), user: u.owner, market: m.id, is_long: p.is_long, margin: p.margin, leverage: p.leverage, entry_price: px.price, liq_buffer_bps: pos.liq_buffer_bps, agent })?;
         Ok(())
     }
 
@@ -416,16 +446,17 @@ pub mod tradrbot_solana {
         }
         let payer = ctx.accounts.executor.to_account_info();
         let sys = ctx.accounts.system_program.to_account_info();
-        let mut slots = QueueSlots { position_id: ctx.accounts.position.id, slots: ctx.remaining_accounts.iter().collect(), payer: &payer, system_program: &sys, program_id: ctx.program_id, used: 0 };
+        let mut slots = QueueSlots { events: Events(ctx.accounts.event_authority.to_account_info()), position_id: ctx.accounts.position.id, slots: ctx.remaining_accounts.iter().collect(), payer: &payer, system_program: &sys, program_id: ctx.program_id, used: 0 };
         let a = &mut *ctx.accounts;
         close_at(&mut a.config, &mut a.market, &mut a.user_account, &a.position, price, now, &mut slots)
     }
 
     /// Liveness signal from the relayer; keeps the escape hatch closed while it is healthy.
     pub fn heartbeat(ctx: Context<ExecutorOnly>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let now = Clock::get()?.unix_timestamp;
         ctx.accounts.config.last_executor_activity = now;
-        emit!(Heartbeat { timestamp: now });
+        ev.emit(Heartbeat { timestamp: now })?;
         Ok(())
     }
 
@@ -439,7 +470,7 @@ pub mod tradrbot_solana {
         require!(publish_time >= ctx.accounts.position.opened_at, ErrorCode::PriceTooOld);
         let payer = ctx.accounts.owner.to_account_info();
         let sys = ctx.accounts.system_program.to_account_info();
-        let mut slots = QueueSlots { position_id: ctx.accounts.position.id, slots: ctx.remaining_accounts.iter().collect(), payer: &payer, system_program: &sys, program_id: ctx.program_id, used: 0 };
+        let mut slots = QueueSlots { events: Events(ctx.accounts.event_authority.to_account_info()), position_id: ctx.accounts.position.id, slots: ctx.remaining_accounts.iter().collect(), payer: &payer, system_program: &sys, program_id: ctx.program_id, used: 0 };
         let a = &mut *ctx.accounts;
         close_at(&mut a.config, &mut a.market, &mut a.user_account, &a.position, price, now, &mut slots)
     }
@@ -448,6 +479,7 @@ pub mod tradrbot_solana {
 
     /// Liquidates one position past its trigger (several fit in one transaction).
     pub fn liquidate(ctx: Context<Liquidate>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let now = Clock::get()?.unix_timestamp;
         let m = &mut ctx.accounts.market;
         let pos = &ctx.accounts.position;
@@ -463,13 +495,14 @@ pub mod tradrbot_solana {
         cfg.total_margin = sub(cfg.total_margin, pos.margin)?;
         let fee_bps = fee_bps_for(cfg, pos.agent, cfg.fees.liq_fee_bps);
         let fee = settle_loss(cfg, &mut ctx.accounts.user_account, pos.margin, pos.margin, fee_bps)?;
-        emit!(PositionLiquidated { position_id: pos.id, user: pos.owner, price, margin: pos.margin, fee });
+        ev.emit(PositionLiquidated { position_id: pos.id, user: pos.owner, price, margin: pos.margin, fee })?;
         Ok(())
     }
 
     /// Pays queued winners FIFO from the side bucket first, then LP cash. Remaining accounts, per entry from the
     /// head: [queue entry, the entry's user account, the entry's rent payer]. Anyone can call.
     pub fn harvest<'info>(ctx: Context<'info, Harvest<'info>>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &mut ctx.accounts.config;
         let mut side = cfg.side_bucket;
         let mut cash = cfg.lp_cash;
@@ -495,7 +528,7 @@ pub mod tradrbot_solana {
             user.queued = user.queued.saturating_sub(pay); // the fee recipient's entries are not tracked per user
             cfg.total_balances = add(cfg.total_balances, pay)?;
             cfg.total_queued = sub(cfg.total_queued, pay)?;
-            emit!(QueuePaid { index: head, user: entry.user, amount: pay });
+            ev.emit(QueuePaid { index: head, user: entry.user, amount: pay })?;
             user.exit(ctx.program_id)?;
             if pay == owed {
                 entry.close(rent_ai.clone())?;
@@ -519,6 +552,7 @@ pub mod tradrbot_solana {
 
     /// Adds collateral to the pool (recapitalising it). Routed to queued winners first.
     pub fn fund_pool(ctx: Context<FundPool>, amount: u64) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         require!(amount > 0, ErrorCode::BelowMinimum);
         let amount = pull_into_vault(
             &ctx.accounts.token_program,
@@ -535,34 +569,37 @@ pub mod tradrbot_solana {
             cfg.side_bucket = add(cfg.side_bucket, amount)?;
         }
         cfg.tracked_lp = cfg.tracked_lp.checked_add(i64::try_from(amount).map_err(|_| error!(ErrorCode::MathOverflow))?).ok_or(error!(ErrorCode::MathOverflow))?;
-        emit!(PoolFunded { from: ctx.accounts.funder.key(), amount });
+        ev.emit(PoolFunded { from: ctx.accounts.funder.key(), amount })?;
         Ok(())
     }
 
     /// The team's half of the fees (and activation fees) to the dev fee recipient.
     pub fn claim_dev_fees(ctx: Context<ClaimFees>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &mut ctx.accounts.config;
         require_keys_eq!(ctx.accounts.recipient.key(), cfg.dev_fee_recipient, ErrorCode::NotFeeRecipient);
         let amount = cfg.dev_fee_accrued;
         cfg.dev_fee_accrued = 0;
         let bump = cfg.bump;
         vault_transfer(&ctx.accounts.token_program, &ctx.accounts.vault, &ctx.accounts.collateral_mint, &ctx.accounts.to.to_account_info(), &ctx.accounts.config.to_account_info(), bump, amount)?;
-        emit!(FeesClaimed { to: ctx.accounts.to.key(), amount, dev: true, lp_excess: 0 });
+        ev.emit(FeesClaimed { to: ctx.accounts.to.key(), amount, dev: true, lp_excess: 0 })?;
         Ok(())
     }
 
     pub fn set_rewards_params(ctx: Context<AdminOnly>, share_bps: u16, round_length: u32) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         require!(share_bps as u128 <= BPS && round_length >= 3_600, ErrorCode::InvalidConfig);
         let cfg = &mut ctx.accounts.config;
         cfg.rewards_share_bps = share_bps;
         cfg.round_length = round_length;
-        emit!(ConfigUpdated {});
+        ev.emit(ConfigUpdated {})?;
         Ok(())
     }
 
     /// Moves the stakers' half of the fees, plus tracked LP above `staker_reward_cap` while nobody waits in line,
     /// into the points pool (`rewards_share_bps`) and the team's bucket (the rest). Executor or distributor.
     pub fn push_rewards(ctx: Context<RewardsOp>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &mut ctx.accounts.config;
         let who = ctx.accounts.signer.key();
         require!(who == cfg.executor || who == cfg.distributor, ErrorCode::NotFeeRecipient);
@@ -577,12 +614,13 @@ pub mod tradrbot_solana {
         let to_points = fee_of(total, cfg.rewards_share_bps);
         cfg.rewards_pool = add(cfg.rewards_pool, to_points)?;
         cfg.dev_fee_accrued = add(cfg.dev_fee_accrued, total - to_points)?;
-        emit!(RewardsPushed { total, to_points, lp_excess: excess });
+        ev.emit(RewardsPushed { total, to_points, lp_excess: excess })?;
         Ok(())
     }
 
     /// Freezes the pool as this round's budget once its window [round_start, round_start + round_length) is over.
     pub fn open_round(ctx: Context<RewardsOp>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &mut ctx.accounts.config;
         require_keys_eq!(ctx.accounts.signer.key(), cfg.distributor, ErrorCode::NotFeeRecipient);
         require!(!cfg.round_open, ErrorCode::RoundState);
@@ -590,13 +628,14 @@ pub mod tradrbot_solana {
         cfg.round_budget = std::mem::take(&mut cfg.rewards_pool);
         cfg.round_paid = 0;
         cfg.round_open = true;
-        emit!(RoundOpened { round: cfg.round, window_start: cfg.round_start, window_end: cfg.round_start + cfg.round_length as i64, budget: cfg.round_budget });
+        ev.emit(RoundOpened { round: cfg.round, window_start: cfg.round_start, window_end: cfg.round_start + cfg.round_length as i64, budget: cfg.round_budget })?;
         Ok(())
     }
 
     /// Credits each wallet its share, at most once per round. Remaining accounts: the user accounts, in the order
     /// of `amounts`.
     pub fn pay_rewards<'info>(ctx: Context<'info, RewardsOp<'info>>, amounts: Vec<u64>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &mut ctx.accounts.config;
         require_keys_eq!(ctx.accounts.signer.key(), cfg.distributor, ErrorCode::NotFeeRecipient);
         require!(cfg.round_open, ErrorCode::RoundState);
@@ -608,7 +647,7 @@ pub mod tradrbot_solana {
             cfg.round_paid = add(cfg.round_paid, amount)?;
             require!(cfg.round_paid <= cfg.round_budget, ErrorCode::OverBudget);
             credit(cfg, &mut user, amount)?;
-            emit!(RewardPaid { round: cfg.round, user: user.owner, amount });
+            ev.emit(RewardPaid { round: cfg.round, user: user.owner, amount })?;
             user.exit(ctx.program_id)?;
         }
         Ok(())
@@ -616,12 +655,13 @@ pub mod tradrbot_solana {
 
     /// Returns what wasn't paid to the pool and starts the next window.
     pub fn close_round(ctx: Context<RewardsOp>) -> Result<()> {
+        let ev = Events(ctx.accounts.event_authority.to_account_info());
         let cfg = &mut ctx.accounts.config;
         require_keys_eq!(ctx.accounts.signer.key(), cfg.distributor, ErrorCode::NotFeeRecipient);
         require!(cfg.round_open, ErrorCode::RoundState);
         let left = cfg.round_budget - cfg.round_paid;
         cfg.rewards_pool = add(cfg.rewards_pool, left)?;
-        emit!(RoundClosed { round: cfg.round, paid: cfg.round_paid, returned: left });
+        ev.emit(RoundClosed { round: cfg.round, paid: cfg.round_paid, returned: left })?;
         cfg.round_budget = 0;
         cfg.round_paid = 0;
         cfg.round_open = false;
@@ -734,7 +774,7 @@ fn close_at(cfg: &mut Config, m: &mut Market, u: &mut UserAccount, pos: &Positio
         margin -= hold;
         loss = loss.min(margin);
         accrue_fee(cfg, hold)?;
-        emit!(HoldFeeCharged { position_id: pos.id, amount: hold });
+        slots.events.emit(HoldFeeCharged { position_id: pos.id, amount: hold })?;
     }
 
     let mut payout = 0;
@@ -751,7 +791,7 @@ fn close_at(cfg: &mut Config, m: &mut Market, u: &mut UserAccount, pos: &Positio
         let bps = fee_bps_for(cfg, pos.agent, cfg.fees.loss_fee_bps);
         fee = settle_loss(cfg, u, margin, loss, bps)?;
     }
-    emit!(PositionClosed { position_id: pos.id, user: pos.owner, exit_price: price, payout, loss, fee });
+    slots.events.emit(PositionClosed { position_id: pos.id, user: pos.owner, exit_price: price, payout, loss, fee })?;
     Ok(())
 }
 
@@ -805,13 +845,14 @@ fn vault_transfer<'info>(
 
 // ================================================================ accounts
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct Initialize<'info> {
     /// Must be the program's upgrade authority, so nobody can front-run the first initialize.
     #[account(mut)]
     pub admin: Signer<'info>,
-    #[account(constraint = program.programdata_address()? == Some(program_data.key()) @ ErrorCode::NotAdmin)]
-    pub program: Program<'info, crate::program::TradrbotSolana>,
+    #[account(constraint = self_program.programdata_address()? == Some(program_data.key()) @ ErrorCode::NotAdmin)]
+    pub self_program: Program<'info, crate::program::TradrbotSolana>,
     #[account(constraint = program_data.upgrade_authority_address == Some(admin.key()) @ ErrorCode::NotAdmin)]
     pub program_data: Account<'info, ProgramData>,
     #[account(init, payer = admin, space = 8 + Config::INIT_SPACE, seeds = [SEED_CONFIG], bump)]
@@ -829,6 +870,7 @@ pub struct Initialize<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct AdminOnly<'info> {
     pub admin: Signer<'info>,
@@ -836,6 +878,7 @@ pub struct AdminOnly<'info> {
     pub config: Box<Account<'info, Config>>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct AcceptAdmin<'info> {
     pub new_admin: Signer<'info>,
@@ -843,6 +886,7 @@ pub struct AcceptAdmin<'info> {
     pub config: Box<Account<'info, Config>>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct GuardianOrAdmin<'info> {
     pub signer: Signer<'info>,
@@ -850,6 +894,7 @@ pub struct GuardianOrAdmin<'info> {
     pub config: Box<Account<'info, Config>>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 #[instruction(id: u32)]
 pub struct ListMarket<'info> {
@@ -863,6 +908,7 @@ pub struct ListMarket<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct AdminMarket<'info> {
     pub admin: Signer<'info>,
@@ -872,6 +918,7 @@ pub struct AdminMarket<'info> {
     pub market: Box<Account<'info, Market>>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct KeeperMarket<'info> {
     pub signer: Signer<'info>,
@@ -881,6 +928,7 @@ pub struct KeeperMarket<'info> {
     pub market: Box<Account<'info, Market>>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct RetireMarket<'info> {
     pub signer: Signer<'info>,
@@ -892,6 +940,7 @@ pub struct RetireMarket<'info> {
     pub price_update: UncheckedAccount<'info>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct SetAgentKey<'info> {
     pub signer: Signer<'info>,
@@ -911,6 +960,7 @@ pub struct CreateUserAccount<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct Deposit<'info> {
     #[account(mut)]
@@ -929,6 +979,7 @@ pub struct Deposit<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct Withdraw<'info> {
     pub user: Signer<'info>,
@@ -944,6 +995,7 @@ pub struct Withdraw<'info> {
     pub token_program: Interface<'info, TokenInterface>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 #[instruction(key: Pubkey)]
 pub struct RegisterSession<'info> {
@@ -958,6 +1010,7 @@ pub struct RegisterSession<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct RevokeSession<'info> {
     pub user: Signer<'info>,
@@ -972,6 +1025,22 @@ pub struct RevokeSession<'info> {
     pub rent_payer: UncheckedAccount<'info>,
 }
 
+#[event_cpi]
+#[derive(Accounts)]
+pub struct CloseStaleSession<'info> {
+    #[account(
+        mut, close = rent_payer,
+        seeds = [SEED_SESSION, session.user.as_ref(), session.key.as_ref()], bump = session.bump,
+    )]
+    pub session: Account<'info, Session>,
+    #[account(seeds = [SEED_USER, session.user.as_ref()], bump = user_account.bump)]
+    pub user_account: Account<'info, UserAccount>,
+    /// CHECK: receives the rent; must be who paid it.
+    #[account(mut, address = session.rent_payer)]
+    pub rent_payer: UncheckedAccount<'info>,
+}
+
+#[event_cpi]
 #[derive(Accounts)]
 pub struct RevokeAllSessions<'info> {
     pub user: Signer<'info>,
@@ -979,6 +1048,7 @@ pub struct RevokeAllSessions<'info> {
     pub user_account: Account<'info, UserAccount>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 #[instruction(p: OpenParams)]
 pub struct OpenPosition<'info> {
@@ -1004,6 +1074,7 @@ pub struct OpenPosition<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct ClosePosition<'info> {
     #[account(mut, address = config.executor @ ErrorCode::NotExecutor)]
@@ -1029,6 +1100,7 @@ pub struct ClosePosition<'info> {
     // pool can't pay the win in full.
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct EscapeClose<'info> {
     #[account(mut, address = position.owner @ ErrorCode::NotPositionOwner)]
@@ -1049,6 +1121,7 @@ pub struct EscapeClose<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct ExecutorOnly<'info> {
     #[account(address = config.executor @ ErrorCode::NotExecutor)]
@@ -1057,6 +1130,7 @@ pub struct ExecutorOnly<'info> {
     pub config: Box<Account<'info, Config>>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct Liquidate<'info> {
     pub keeper: Signer<'info>,
@@ -1075,6 +1149,7 @@ pub struct Liquidate<'info> {
     pub price_update: UncheckedAccount<'info>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct RewardsOp<'info> {
     pub signer: Signer<'info>,
@@ -1082,12 +1157,14 @@ pub struct RewardsOp<'info> {
     pub config: Box<Account<'info, Config>>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct Harvest<'info> {
     #[account(mut, seeds = [SEED_CONFIG], bump = config.bump)]
     pub config: Box<Account<'info, Config>>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct FundPool<'info> {
     pub funder: Signer<'info>,
@@ -1101,6 +1178,7 @@ pub struct FundPool<'info> {
     pub token_program: Interface<'info, TokenInterface>,
 }
 
+#[event_cpi]
 #[derive(Accounts)]
 pub struct ClaimFees<'info> {
     pub recipient: Signer<'info>,

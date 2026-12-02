@@ -55,6 +55,10 @@ export type EscapeCloseInstruction<
   TAccountPriceUpdate extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -85,6 +89,12 @@ export type EscapeCloseInstruction<
       TAccountSystemProgram extends string
         ? ReadonlyAccount<TAccountSystemProgram>
         : TAccountSystemProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -125,6 +135,8 @@ export type EscapeCloseAsyncInput<
   TAccountRentPayer extends string = string,
   TAccountPriceUpdate extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   owner: TransactionSigner<TAccountOwner>;
   config?: Address<TAccountConfig>;
@@ -134,6 +146,8 @@ export type EscapeCloseAsyncInput<
   rentPayer: Address<TAccountRentPayer>;
   priceUpdate: Address<TAccountPriceUpdate>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export async function getEscapeCloseInstructionAsync<
@@ -145,6 +159,8 @@ export async function getEscapeCloseInstructionAsync<
   TAccountRentPayer extends string,
   TAccountPriceUpdate extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: EscapeCloseAsyncInput<
@@ -155,7 +171,9 @@ export async function getEscapeCloseInstructionAsync<
     TAccountPosition,
     TAccountRentPayer,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
@@ -168,7 +186,9 @@ export async function getEscapeCloseInstructionAsync<
     TAccountPosition,
     TAccountRentPayer,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -185,6 +205,8 @@ export async function getEscapeCloseInstructionAsync<
     rentPayer: { value: input.rentPayer ?? null, isWritable: true },
     priceUpdate: { value: input.priceUpdate ?? null, isWritable: false },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -199,6 +221,14 @@ export async function getEscapeCloseInstructionAsync<
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -211,6 +241,8 @@ export async function getEscapeCloseInstructionAsync<
       getAccountMeta(accounts.rentPayer),
       getAccountMeta(accounts.priceUpdate),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getEscapeCloseInstructionDataEncoder().encode({}),
     programAddress,
@@ -223,7 +255,9 @@ export async function getEscapeCloseInstructionAsync<
     TAccountPosition,
     TAccountRentPayer,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -236,6 +270,8 @@ export type EscapeCloseInput<
   TAccountRentPayer extends string = string,
   TAccountPriceUpdate extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   owner: TransactionSigner<TAccountOwner>;
   config: Address<TAccountConfig>;
@@ -245,6 +281,8 @@ export type EscapeCloseInput<
   rentPayer: Address<TAccountRentPayer>;
   priceUpdate: Address<TAccountPriceUpdate>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export function getEscapeCloseInstruction<
@@ -256,6 +294,8 @@ export function getEscapeCloseInstruction<
   TAccountRentPayer extends string,
   TAccountPriceUpdate extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: EscapeCloseInput<
@@ -266,7 +306,9 @@ export function getEscapeCloseInstruction<
     TAccountPosition,
     TAccountRentPayer,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): EscapeCloseInstruction<
@@ -278,7 +320,9 @@ export function getEscapeCloseInstruction<
   TAccountPosition,
   TAccountRentPayer,
   TAccountPriceUpdate,
-  TAccountSystemProgram
+  TAccountSystemProgram,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -294,6 +338,8 @@ export function getEscapeCloseInstruction<
     rentPayer: { value: input.rentPayer ?? null, isWritable: true },
     priceUpdate: { value: input.priceUpdate ?? null, isWritable: false },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -304,6 +350,14 @@ export function getEscapeCloseInstruction<
   if (!accounts.systemProgram.value) {
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
+  }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
   }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
@@ -317,6 +371,8 @@ export function getEscapeCloseInstruction<
       getAccountMeta(accounts.rentPayer),
       getAccountMeta(accounts.priceUpdate),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getEscapeCloseInstructionDataEncoder().encode({}),
     programAddress,
@@ -329,7 +385,9 @@ export function getEscapeCloseInstruction<
     TAccountPosition,
     TAccountRentPayer,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -347,6 +405,8 @@ export type ParsedEscapeCloseInstruction<
     rentPayer: TAccountMetas[5];
     priceUpdate: TAccountMetas[6];
     systemProgram: TAccountMetas[7];
+    eventAuthority: TAccountMetas[8];
+    program: TAccountMetas[9];
   };
   data: EscapeCloseInstructionData;
 };
@@ -359,7 +419,7 @@ export function parseEscapeCloseInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedEscapeCloseInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 8) {
+  if (instruction.accounts.length < 10) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -380,6 +440,8 @@ export function parseEscapeCloseInstruction<
       rentPayer: getNextAccount(),
       priceUpdate: getNextAccount(),
       systemProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getEscapeCloseInstructionDataDecoder().decode(instruction.data),
   };

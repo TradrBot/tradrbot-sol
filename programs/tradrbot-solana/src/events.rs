@@ -1,4 +1,19 @@
 use anchor_lang::prelude::*;
+use anchor_lang::solana_program::{instruction::{AccountMeta, Instruction}, program::invoke_signed};
+
+/// Emits events as self-CPIs (like `emit_cpi!`): they land in inner instructions, which can't be truncated or
+/// pushed out of the logs by other instructions in the same transaction, so the indexer never misses one.
+#[derive(Clone)]
+pub struct Events<'info>(pub AccountInfo<'info>);
+
+impl<'info> Events<'info> {
+    pub fn emit<E: anchor_lang::Event>(&self, event: E) -> Result<()> {
+        let data = [anchor_lang::event::EVENT_IX_TAG_LE, &event.data()].concat();
+        let ix = Instruction::new_with_bytes(crate::ID, &data, vec![AccountMeta::new_readonly(*self.0.key, true)]);
+        invoke_signed(&ix, &[self.0.clone()], &[&[b"__event_authority", &[crate::EVENT_AUTHORITY_AND_BUMP.1]]])?;
+        Ok(())
+    }
+}
 
 #[event]
 pub struct Deposited {

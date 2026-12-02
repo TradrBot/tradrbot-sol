@@ -57,6 +57,10 @@ export type SetMarketConfigInstruction<
   TAccountAdmin extends string | AccountMeta<string> = string,
   TAccountConfig extends string | AccountMeta<string> = string,
   TAccountMarket extends string | AccountMeta<string> = string,
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -72,6 +76,12 @@ export type SetMarketConfigInstruction<
       TAccountMarket extends string
         ? WritableAccount<TAccountMarket>
         : TAccountMarket,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -120,10 +130,14 @@ export type SetMarketConfigAsyncInput<
   TAccountAdmin extends string = string,
   TAccountConfig extends string = string,
   TAccountMarket extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   admin: TransactionSigner<TAccountAdmin>;
   config?: Address<TAccountConfig>;
   market: Address<TAccountMarket>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   configArg: SetMarketConfigInstructionDataArgs["config"];
   maxAge: SetMarketConfigInstructionDataArgs["maxAge"];
 };
@@ -132,12 +146,16 @@ export async function getSetMarketConfigInstructionAsync<
   TAccountAdmin extends string,
   TAccountConfig extends string,
   TAccountMarket extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: SetMarketConfigAsyncInput<
     TAccountAdmin,
     TAccountConfig,
-    TAccountMarket
+    TAccountMarket,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
@@ -145,7 +163,9 @@ export async function getSetMarketConfigInstructionAsync<
     TProgramAddress,
     TAccountAdmin,
     TAccountConfig,
-    TAccountMarket
+    TAccountMarket,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -157,6 +177,8 @@ export async function getSetMarketConfigInstructionAsync<
     admin: { value: input.admin ?? null, isWritable: false },
     config: { value: input.config ?? null, isWritable: false },
     market: { value: input.market ?? null, isWritable: true },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -170,6 +192,14 @@ export async function getSetMarketConfigInstructionAsync<
   if (!accounts.config.value) {
     accounts.config.value = await findConfigPda();
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -177,6 +207,8 @@ export async function getSetMarketConfigInstructionAsync<
       getAccountMeta(accounts.admin),
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.market),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getSetMarketConfigInstructionDataEncoder().encode(
       args as SetMarketConfigInstructionDataArgs,
@@ -186,7 +218,9 @@ export async function getSetMarketConfigInstructionAsync<
     TProgramAddress,
     TAccountAdmin,
     TAccountConfig,
-    TAccountMarket
+    TAccountMarket,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -194,10 +228,14 @@ export type SetMarketConfigInput<
   TAccountAdmin extends string = string,
   TAccountConfig extends string = string,
   TAccountMarket extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   admin: TransactionSigner<TAccountAdmin>;
   config: Address<TAccountConfig>;
   market: Address<TAccountMarket>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   configArg: SetMarketConfigInstructionDataArgs["config"];
   maxAge: SetMarketConfigInstructionDataArgs["maxAge"];
 };
@@ -206,15 +244,25 @@ export function getSetMarketConfigInstruction<
   TAccountAdmin extends string,
   TAccountConfig extends string,
   TAccountMarket extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
-  input: SetMarketConfigInput<TAccountAdmin, TAccountConfig, TAccountMarket>,
+  input: SetMarketConfigInput<
+    TAccountAdmin,
+    TAccountConfig,
+    TAccountMarket,
+    TAccountEventAuthority,
+    TAccountProgram
+  >,
   config?: { programAddress?: TProgramAddress },
 ): SetMarketConfigInstruction<
   TProgramAddress,
   TAccountAdmin,
   TAccountConfig,
-  TAccountMarket
+  TAccountMarket,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -225,6 +273,8 @@ export function getSetMarketConfigInstruction<
     admin: { value: input.admin ?? null, isWritable: false },
     config: { value: input.config ?? null, isWritable: false },
     market: { value: input.market ?? null, isWritable: true },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -234,12 +284,24 @@ export function getSetMarketConfigInstruction<
   // Original args.
   const args = { ...input, config: input.configArg };
 
+  // Resolve default values.
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
+
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
       getAccountMeta(accounts.admin),
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.market),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getSetMarketConfigInstructionDataEncoder().encode(
       args as SetMarketConfigInstructionDataArgs,
@@ -249,7 +311,9 @@ export function getSetMarketConfigInstruction<
     TProgramAddress,
     TAccountAdmin,
     TAccountConfig,
-    TAccountMarket
+    TAccountMarket,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -262,6 +326,8 @@ export type ParsedSetMarketConfigInstruction<
     admin: TAccountMetas[0];
     config: TAccountMetas[1];
     market: TAccountMetas[2];
+    eventAuthority: TAccountMetas[3];
+    program: TAccountMetas[4];
   };
   data: SetMarketConfigInstructionData;
 };
@@ -274,7 +340,7 @@ export function parseSetMarketConfigInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedSetMarketConfigInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 3) {
+  if (instruction.accounts.length < 5) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -290,6 +356,8 @@ export function parseSetMarketConfigInstruction<
       admin: getNextAccount(),
       config: getNextAccount(),
       market: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getSetMarketConfigInstructionDataDecoder().decode(instruction.data),
   };

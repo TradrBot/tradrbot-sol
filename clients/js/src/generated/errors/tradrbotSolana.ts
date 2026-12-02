@@ -82,8 +82,10 @@ export const TRADRBOT_SOLANA_ERROR__ALREADY_PAID = 0x178f; // 6031
 export const TRADRBOT_SOLANA_ERROR__OVER_BUDGET = 0x1790; // 6032
 /** NotActivated: Deposit first: the account is not activated */
 export const TRADRBOT_SOLANA_ERROR__NOT_ACTIVATED = 0x1791; // 6033
+/** SessionLive: Session is still live */
+export const TRADRBOT_SOLANA_ERROR__SESSION_LIVE = 0x1792; // 6034
 /** MathOverflow: Math overflow */
-export const TRADRBOT_SOLANA_ERROR__MATH_OVERFLOW = 0x1792; // 6034
+export const TRADRBOT_SOLANA_ERROR__MATH_OVERFLOW = 0x1793; // 6035
 
 export type TradrbotSolanaError =
   | typeof TRADRBOT_SOLANA_ERROR__ALREADY_PAID
@@ -118,6 +120,7 @@ export type TradrbotSolanaError =
   | typeof TRADRBOT_SOLANA_ERROR__PRICE_TOO_OLD
   | typeof TRADRBOT_SOLANA_ERROR__PRICE_UNCERTAIN
   | typeof TRADRBOT_SOLANA_ERROR__ROUND_STATE
+  | typeof TRADRBOT_SOLANA_ERROR__SESSION_LIVE
   | typeof TRADRBOT_SOLANA_ERROR__STALE_PRICE
   | typeof TRADRBOT_SOLANA_ERROR__TRADING_IS_PAUSED
   | typeof TRADRBOT_SOLANA_ERROR__WRONG_PRICE_FEED;
@@ -158,6 +161,7 @@ if (process.env.NODE_ENV !== "production") {
     [TRADRBOT_SOLANA_ERROR__PRICE_TOO_OLD]: `Price published before the intent was signed`,
     [TRADRBOT_SOLANA_ERROR__PRICE_UNCERTAIN]: `Price confidence too wide`,
     [TRADRBOT_SOLANA_ERROR__ROUND_STATE]: `Rewards round is not in the right state`,
+    [TRADRBOT_SOLANA_ERROR__SESSION_LIVE]: `Session is still live`,
     [TRADRBOT_SOLANA_ERROR__STALE_PRICE]: `Price is stale`,
     [TRADRBOT_SOLANA_ERROR__TRADING_IS_PAUSED]: `Trading is paused`,
     [TRADRBOT_SOLANA_ERROR__WRONG_PRICE_FEED]: `Price feed does not match the market`,

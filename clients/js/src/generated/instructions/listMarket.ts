@@ -65,6 +65,10 @@ export type ListMarketInstruction<
   TAccountMarket extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -83,6 +87,12 @@ export type ListMarketInstruction<
       TAccountSystemProgram extends string
         ? ReadonlyAccount<TAccountSystemProgram>
         : TAccountSystemProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -144,11 +154,15 @@ export type ListMarketAsyncInput<
   TAccountConfig extends string = string,
   TAccountMarket extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   admin: TransactionSigner<TAccountAdmin>;
   config?: Address<TAccountConfig>;
   market?: Address<TAccountMarket>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   id: ListMarketInstructionDataArgs["id"];
   feedId: ListMarketInstructionDataArgs["feedId"];
   maxAge: ListMarketInstructionDataArgs["maxAge"];
@@ -161,13 +175,17 @@ export async function getListMarketInstructionAsync<
   TAccountConfig extends string,
   TAccountMarket extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: ListMarketAsyncInput<
     TAccountAdmin,
     TAccountConfig,
     TAccountMarket,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
@@ -176,7 +194,9 @@ export async function getListMarketInstructionAsync<
     TAccountAdmin,
     TAccountConfig,
     TAccountMarket,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -189,6 +209,8 @@ export async function getListMarketInstructionAsync<
     config: { value: input.config ?? null, isWritable: false },
     market: { value: input.market ?? null, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -209,6 +231,14 @@ export async function getListMarketInstructionAsync<
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -217,6 +247,8 @@ export async function getListMarketInstructionAsync<
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.market),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getListMarketInstructionDataEncoder().encode(
       args as ListMarketInstructionDataArgs,
@@ -227,7 +259,9 @@ export async function getListMarketInstructionAsync<
     TAccountAdmin,
     TAccountConfig,
     TAccountMarket,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -236,11 +270,15 @@ export type ListMarketInput<
   TAccountConfig extends string = string,
   TAccountMarket extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   admin: TransactionSigner<TAccountAdmin>;
   config: Address<TAccountConfig>;
   market: Address<TAccountMarket>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   id: ListMarketInstructionDataArgs["id"];
   feedId: ListMarketInstructionDataArgs["feedId"];
   maxAge: ListMarketInstructionDataArgs["maxAge"];
@@ -253,13 +291,17 @@ export function getListMarketInstruction<
   TAccountConfig extends string,
   TAccountMarket extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: ListMarketInput<
     TAccountAdmin,
     TAccountConfig,
     TAccountMarket,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): ListMarketInstruction<
@@ -267,7 +309,9 @@ export function getListMarketInstruction<
   TAccountAdmin,
   TAccountConfig,
   TAccountMarket,
-  TAccountSystemProgram
+  TAccountSystemProgram,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -279,6 +323,8 @@ export function getListMarketInstruction<
     config: { value: input.config ?? null, isWritable: false },
     market: { value: input.market ?? null, isWritable: true },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -293,6 +339,14 @@ export function getListMarketInstruction<
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -301,6 +355,8 @@ export function getListMarketInstruction<
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.market),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getListMarketInstructionDataEncoder().encode(
       args as ListMarketInstructionDataArgs,
@@ -311,7 +367,9 @@ export function getListMarketInstruction<
     TAccountAdmin,
     TAccountConfig,
     TAccountMarket,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -325,6 +383,8 @@ export type ParsedListMarketInstruction<
     config: TAccountMetas[1];
     market: TAccountMetas[2];
     systemProgram: TAccountMetas[3];
+    eventAuthority: TAccountMetas[4];
+    program: TAccountMetas[5];
   };
   data: ListMarketInstructionData;
 };
@@ -337,7 +397,7 @@ export function parseListMarketInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedListMarketInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 4) {
+  if (instruction.accounts.length < 6) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -354,6 +414,8 @@ export function parseListMarketInstruction<
       config: getNextAccount(),
       market: getNextAccount(),
       systemProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getListMarketInstructionDataDecoder().decode(instruction.data),
   };

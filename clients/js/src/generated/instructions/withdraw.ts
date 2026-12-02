@@ -58,6 +58,10 @@ export type WithdrawInstruction<
   TAccountCollateralMint extends string | AccountMeta<string> = string,
   TAccountTokenProgram extends string | AccountMeta<string> =
     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -82,6 +86,12 @@ export type WithdrawInstruction<
       TAccountTokenProgram extends string
         ? ReadonlyAccount<TAccountTokenProgram>
         : TAccountTokenProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -128,6 +138,8 @@ export type WithdrawAsyncInput<
   TAccountVault extends string = string,
   TAccountCollateralMint extends string = string,
   TAccountTokenProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   user: TransactionSigner<TAccountUser>;
   config?: Address<TAccountConfig>;
@@ -136,6 +148,8 @@ export type WithdrawAsyncInput<
   vault: Address<TAccountVault>;
   collateralMint: Address<TAccountCollateralMint>;
   tokenProgram?: Address<TAccountTokenProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   amount: WithdrawInstructionDataArgs["amount"];
 };
 
@@ -147,6 +161,8 @@ export async function getWithdrawInstructionAsync<
   TAccountVault extends string,
   TAccountCollateralMint extends string,
   TAccountTokenProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: WithdrawAsyncInput<
@@ -156,7 +172,9 @@ export async function getWithdrawInstructionAsync<
     TAccountTo,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
@@ -168,7 +186,9 @@ export async function getWithdrawInstructionAsync<
     TAccountTo,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -184,6 +204,8 @@ export async function getWithdrawInstructionAsync<
     vault: { value: input.vault ?? null, isWritable: true },
     collateralMint: { value: input.collateralMint ?? null, isWritable: false },
     tokenProgram: { value: input.tokenProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -206,6 +228,14 @@ export async function getWithdrawInstructionAsync<
     accounts.tokenProgram.value =
       "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" as Address<"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -217,6 +247,8 @@ export async function getWithdrawInstructionAsync<
       getAccountMeta(accounts.vault),
       getAccountMeta(accounts.collateralMint),
       getAccountMeta(accounts.tokenProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getWithdrawInstructionDataEncoder().encode(
       args as WithdrawInstructionDataArgs,
@@ -230,7 +262,9 @@ export async function getWithdrawInstructionAsync<
     TAccountTo,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -242,6 +276,8 @@ export type WithdrawInput<
   TAccountVault extends string = string,
   TAccountCollateralMint extends string = string,
   TAccountTokenProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   user: TransactionSigner<TAccountUser>;
   config: Address<TAccountConfig>;
@@ -250,6 +286,8 @@ export type WithdrawInput<
   vault: Address<TAccountVault>;
   collateralMint: Address<TAccountCollateralMint>;
   tokenProgram?: Address<TAccountTokenProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   amount: WithdrawInstructionDataArgs["amount"];
 };
 
@@ -261,6 +299,8 @@ export function getWithdrawInstruction<
   TAccountVault extends string,
   TAccountCollateralMint extends string,
   TAccountTokenProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: WithdrawInput<
@@ -270,7 +310,9 @@ export function getWithdrawInstruction<
     TAccountTo,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): WithdrawInstruction<
@@ -281,7 +323,9 @@ export function getWithdrawInstruction<
   TAccountTo,
   TAccountVault,
   TAccountCollateralMint,
-  TAccountTokenProgram
+  TAccountTokenProgram,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -296,6 +340,8 @@ export function getWithdrawInstruction<
     vault: { value: input.vault ?? null, isWritable: true },
     collateralMint: { value: input.collateralMint ?? null, isWritable: false },
     tokenProgram: { value: input.tokenProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -310,6 +356,14 @@ export function getWithdrawInstruction<
     accounts.tokenProgram.value =
       "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" as Address<"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -321,6 +375,8 @@ export function getWithdrawInstruction<
       getAccountMeta(accounts.vault),
       getAccountMeta(accounts.collateralMint),
       getAccountMeta(accounts.tokenProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getWithdrawInstructionDataEncoder().encode(
       args as WithdrawInstructionDataArgs,
@@ -334,7 +390,9 @@ export function getWithdrawInstruction<
     TAccountTo,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -351,6 +409,8 @@ export type ParsedWithdrawInstruction<
     vault: TAccountMetas[4];
     collateralMint: TAccountMetas[5];
     tokenProgram: TAccountMetas[6];
+    eventAuthority: TAccountMetas[7];
+    program: TAccountMetas[8];
   };
   data: WithdrawInstructionData;
 };
@@ -363,7 +423,7 @@ export function parseWithdrawInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedWithdrawInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 7) {
+  if (instruction.accounts.length < 9) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -383,6 +443,8 @@ export function parseWithdrawInstruction<
       vault: getNextAccount(),
       collateralMint: getNextAccount(),
       tokenProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getWithdrawInstructionDataDecoder().decode(instruction.data),
   };

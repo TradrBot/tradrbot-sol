@@ -29,6 +29,9 @@ const SYSTEM_PROGRAM: Pubkey = Pubkey::from_str_const("1111111111111111111111111
 fn pda(seeds: &[&[u8]]) -> Pubkey {
     Pubkey::find_program_address(seeds, &tradrbot_solana::ID).0
 }
+fn event_authority() -> Pubkey {
+    pda(&[b"__event_authority"])
+}
 fn config_pda() -> Pubkey {
     pda(&[SEED_CONFIG])
 }
@@ -157,7 +160,7 @@ impl Env {
         self.mint_to(&user_token, amount);
         let i = Instruction {
             program_id: tradrbot_solana::ID,
-            accounts: acc::Deposit {
+            accounts: acc::Deposit { event_authority: event_authority(), program: tradrbot_solana::ID, 
                 payer: self.relayer.pubkey(),
                 user: user.pubkey(),
                 config: config_pda(),
@@ -178,7 +181,7 @@ impl Env {
     fn register_session(&mut self, user: &Keypair, key: &Pubkey, expiry: i64) -> Result<(), String> {
         let i = Instruction {
             program_id: tradrbot_solana::ID,
-            accounts: acc::RegisterSession {
+            accounts: acc::RegisterSession { event_authority: event_authority(), program: tradrbot_solana::ID, 
                 payer: self.relayer.pubkey(),
                 user: user.pubkey(),
                 user_account: user_pda(&user.pubkey()),
@@ -196,7 +199,7 @@ impl Env {
         let id = self.config().next_position_id;
         let position = position_pda(user, self.user(user).position_nonce);
         let session = if authority.pubkey() != *user { Some(session_pda(user, &authority.pubkey())) } else { None };
-        let metas = acc::OpenPosition {
+        let metas = acc::OpenPosition { event_authority: event_authority(), program: tradrbot_solana::ID, 
             executor: self.relayer.pubkey(),
             authority: authority.pubkey(),
             config: config_pda(),
@@ -217,7 +220,7 @@ impl Env {
 
     fn close(&mut self, id: u64, owner: &Pubkey, authority: &Keypair) -> Result<(), String> {
         let session = if authority.pubkey() != *owner { Some(session_pda(owner, &authority.pubkey())) } else { None };
-        let mut metas = acc::ClosePosition {
+        let mut metas = acc::ClosePosition { event_authority: event_authority(), program: tradrbot_solana::ID, 
             executor: self.relayer.pubkey(),
             authority: authority.pubkey(),
             config: config_pda(),
@@ -242,7 +245,7 @@ impl Env {
     fn liquidate(&mut self, id: u64, owner: &Pubkey, keeper: &Keypair) -> Result<(), String> {
         let i = Instruction {
             program_id: tradrbot_solana::ID,
-            accounts: acc::Liquidate {
+            accounts: acc::Liquidate { event_authority: event_authority(), program: tradrbot_solana::ID, 
                 keeper: keeper.pubkey(),
                 config: config_pda(),
                 market: market_pda(0),
@@ -261,7 +264,7 @@ impl Env {
         let to = self.ata(&Keypair::new().pubkey());
         let i = Instruction {
             program_id: tradrbot_solana::ID,
-            accounts: acc::Withdraw {
+            accounts: acc::Withdraw { event_authority: event_authority(), program: tradrbot_solana::ID, 
                 user: signer.pubkey(),
                 config: config_pda(),
                 user_account: user_pda(owner),
@@ -283,7 +286,7 @@ impl Env {
         self.mint_to(&funder_token, amount);
         let i = Instruction {
             program_id: tradrbot_solana::ID,
-            accounts: acc::FundPool {
+            accounts: acc::FundPool { event_authority: event_authority(), program: tradrbot_solana::ID, 
                 funder: admin.pubkey(),
                 config: config_pda(),
                 funder_token,
@@ -298,7 +301,7 @@ impl Env {
     }
 
     fn harvest(&mut self, entries: &[(u64, u8, Pubkey)]) {
-        let mut metas = acc::Harvest { config: config_pda() }.to_account_metas(None);
+        let mut metas = acc::Harvest { event_authority: event_authority(), program: tradrbot_solana::ID,  config: config_pda() }.to_account_metas(None);
         for (position_id, slot, user) in entries {
             metas.push(meta(queue_pda(*position_id, *slot)));
             metas.push(meta(user_pda(user)));
@@ -355,9 +358,9 @@ fn setup() -> Env {
     let admin = env.admin.insecure_clone();
     let init = Instruction {
         program_id: tradrbot_solana::ID,
-        accounts: acc::Initialize {
+        accounts: acc::Initialize { event_authority: event_authority(), program: tradrbot_solana::ID, 
             admin: admin.pubkey(),
-            program: tradrbot_solana::ID,
+            self_program: tradrbot_solana::ID,
             program_data: Pubkey::find_program_address(&[tradrbot_solana::ID.as_ref()], &LOADER).0,
             config: config_pda(),
             collateral_mint: mint,
@@ -376,7 +379,7 @@ fn setup() -> Env {
     let risk = MarketRisk { min_margin: USD, min_notional: 100 * USD, long_oi_cap: 1_000_000 * USD, short_oi_cap: 1_000_000 * USD, max_notional: 0 };
     let list = Instruction {
         program_id: tradrbot_solana::ID,
-        accounts: acc::ListMarket { admin: admin.pubkey(), config: config_pda(), market: market_pda(0), system_program: SYSTEM_PROGRAM }.to_account_metas(None),
+        accounts: acc::ListMarket { event_authority: event_authority(), program: tradrbot_solana::ID,  admin: admin.pubkey(), config: config_pda(), market: market_pda(0), system_program: SYSTEM_PROGRAM }.to_account_metas(None),
         data: ix::ListMarket { id: 0, feed_id: BTC_FEED, max_age: 60, config, risk }.data(),
     };
     env.send(&[list], &admin, &[]).unwrap();
@@ -459,7 +462,7 @@ fn strangers_expired_and_revoked_keys_are_rejected() {
     let relayer = env.relayer.insecure_clone();
     let i = Instruction {
         program_id: tradrbot_solana::ID,
-        accounts: acc::RevokeAllSessions { user: alice.pubkey(), user_account: user_pda(&alice.pubkey()) }.to_account_metas(None),
+        accounts: acc::RevokeAllSessions { event_authority: event_authority(), program: tradrbot_solana::ID,  user: alice.pubkey(), user_account: user_pda(&alice.pubkey()) }.to_account_metas(None),
         data: ix::RevokeAllSessions {}.data(),
     };
     env.send(&[i], &relayer, &[&alice]).unwrap();
@@ -477,7 +480,7 @@ fn only_the_relayer_submits_trades() {
     let alice = trader(&mut env, 50 * USD);
     let i = Instruction {
         program_id: tradrbot_solana::ID,
-        accounts: acc::OpenPosition {
+        accounts: acc::OpenPosition { event_authority: event_authority(), program: tradrbot_solana::ID, 
             executor: alice.pubkey(),
             authority: alice.pubkey(),
             config: config_pda(),
@@ -592,12 +595,12 @@ fn unpaid_win_waits_in_line_and_gets_paid() {
 
 fn admin_ix(env: &mut Env, data: Vec<u8>) {
     let admin = env.admin.insecure_clone();
-    let i = Instruction { program_id: tradrbot_solana::ID, accounts: acc::AdminOnly { admin: admin.pubkey(), config: config_pda() }.to_account_metas(None), data };
+    let i = Instruction { program_id: tradrbot_solana::ID, accounts: acc::AdminOnly { event_authority: event_authority(), program: tradrbot_solana::ID,  admin: admin.pubkey(), config: config_pda() }.to_account_metas(None), data };
     env.send(&[i], &admin, &[]).unwrap();
 }
 
 fn rewards_ix(env: &mut Env, signer: &Keypair, data: Vec<u8>, users: &[Pubkey]) -> Result<(), String> {
-    let mut metas = acc::RewardsOp { signer: signer.pubkey(), config: config_pda() }.to_account_metas(None);
+    let mut metas = acc::RewardsOp { event_authority: event_authority(), program: tradrbot_solana::ID,  signer: signer.pubkey(), config: config_pda() }.to_account_metas(None);
     for u in users {
         metas.push(meta(user_pda(u)));
     }
@@ -619,7 +622,7 @@ fn agent_keys_pay_the_agent_fee_and_hold_fee_accrues() {
     let admin = env.admin.insecure_clone();
     let i = Instruction {
         program_id: tradrbot_solana::ID,
-        accounts: acc::SetAgentKey { signer: admin.pubkey(), config: config_pda(), session: session_pda(&alice.pubkey(), &agent.pubkey()) }.to_account_metas(None),
+        accounts: acc::SetAgentKey { event_authority: event_authority(), program: tradrbot_solana::ID,  signer: admin.pubkey(), config: config_pda(), session: session_pda(&alice.pubkey(), &agent.pubkey()) }.to_account_metas(None),
         data: ix::SetAgentKey { is_agent: true }.data(),
     };
     env.send(&[i], &admin, &[]).unwrap();
@@ -645,7 +648,7 @@ fn escape_hatch_opens_only_when_the_relayer_is_silent() {
     env.svm.airdrop(&alice.pubkey(), 1_000_000_000).unwrap();
     let id = env.open(&alice.pubkey(), &alice, true, 10 * USD, 10).unwrap();
     let escape = |env: &mut Env| {
-        let mut metas = acc::EscapeClose {
+        let mut metas = acc::EscapeClose { event_authority: event_authority(), program: tradrbot_solana::ID, 
             owner: alice.pubkey(),
             config: config_pda(),
             market: market_pda(0),
@@ -773,7 +776,7 @@ fn renewing_a_session_keeps_its_payer_and_agent_flag() {
     let admin = env.admin.insecure_clone();
     let i = Instruction {
         program_id: tradrbot_solana::ID,
-        accounts: acc::SetAgentKey { signer: admin.pubkey(), config: config_pda(), session: session_pda(&alice.pubkey(), &key.pubkey()) }.to_account_metas(None),
+        accounts: acc::SetAgentKey { event_authority: event_authority(), program: tradrbot_solana::ID,  signer: admin.pubkey(), config: config_pda(), session: session_pda(&alice.pubkey(), &key.pubkey()) }.to_account_metas(None),
         data: ix::SetAgentKey { is_agent: true }.data(),
     };
     env.send(&[i], &admin, &[]).unwrap();
@@ -781,7 +784,7 @@ fn renewing_a_session_keeps_its_payer_and_agent_flag() {
     env.svm.airdrop(&alice.pubkey(), 1_000_000_000).unwrap();
     let i = Instruction {
         program_id: tradrbot_solana::ID,
-        accounts: acc::RegisterSession { payer: alice.pubkey(), user: alice.pubkey(), user_account: user_pda(&alice.pubkey()), session: session_pda(&alice.pubkey(), &key.pubkey()), system_program: SYSTEM_PROGRAM }.to_account_metas(None),
+        accounts: acc::RegisterSession { event_authority: event_authority(), program: tradrbot_solana::ID,  payer: alice.pubkey(), user: alice.pubkey(), user_account: user_pda(&alice.pubkey()), session: session_pda(&alice.pubkey(), &key.pubkey()), system_program: SYSTEM_PROGRAM }.to_account_metas(None),
         data: ix::RegisterSession { key: key.pubkey(), expiry: T0 + 7_200 }.data(),
     };
     env.send(&[i], &alice, &[]).unwrap();
@@ -805,8 +808,8 @@ fn only_the_upgrade_authority_initializes() {
     };
     let i = Instruction {
         program_id: tradrbot_solana::ID,
-        accounts: acc::Initialize {
-            admin: attacker.pubkey(), program: tradrbot_solana::ID,
+        accounts: acc::Initialize { event_authority: event_authority(), program: tradrbot_solana::ID, 
+            admin: attacker.pubkey(), self_program: tradrbot_solana::ID,
             program_data: Pubkey::find_program_address(&[tradrbot_solana::ID.as_ref()], &LOADER).0,
             config: config_pda(), collateral_mint: mint, vault, token_program: TOKEN_PROGRAM, associated_token_program: ATA_PROGRAM, system_program: SYSTEM_PROGRAM,
         }
@@ -828,4 +831,46 @@ fn concurrent_opens_by_different_traders_do_not_collide() {
     let b = env.open(&bob.pubkey(), &bob, false, 10 * USD, 10).unwrap();
     assert_ne!(env.positions[&a], env.positions[&b]);
     assert_eq!(env.config().next_position_id, 2);
+}
+
+#[test]
+fn anyone_closes_dead_sessions_and_the_rent_goes_back_to_its_payer() {
+    let mut env = setup();
+    let alice = trader(&mut env, 50 * USD);
+    let key = Keypair::new();
+    env.register_session(&alice, &key.pubkey(), T0 + 100).unwrap();
+    let stranger = Keypair::new();
+    env.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
+    let close = |env: &mut Env| {
+        let i = Instruction {
+            program_id: tradrbot_solana::ID,
+            accounts: acc::CloseStaleSession { event_authority: event_authority(), program: tradrbot_solana::ID, session: session_pda(&alice.pubkey(), &key.pubkey()), user_account: user_pda(&alice.pubkey()), rent_payer: env.relayer.pubkey() }.to_account_metas(None),
+            data: ix::CloseStaleSession {}.data(),
+        };
+        env.send(&[i], &stranger, &[])
+    };
+    assert!(close(&mut env).unwrap_err().contains("SessionLive"));
+    env.warp(200);
+    let before = env.svm.get_balance(&env.relayer.pubkey()).unwrap();
+    close(&mut env).unwrap();
+    assert!(env.svm.get_balance(&env.relayer.pubkey()).unwrap() > before);
+}
+
+#[test]
+fn events_are_inner_instructions_to_the_program() {
+    let mut env = setup();
+    let alice = Keypair::new();
+    let user_token = env.ata(&alice.pubkey());
+    env.mint_to(&user_token, 20 * USD);
+    let i = Instruction {
+        program_id: tradrbot_solana::ID,
+        accounts: acc::Deposit { event_authority: event_authority(), program: tradrbot_solana::ID, payer: env.relayer.pubkey(), user: alice.pubkey(), config: config_pda(), user_account: user_pda(&alice.pubkey()), user_token, vault: vault_pda(), collateral_mint: env.mint, token_program: TOKEN_PROGRAM, system_program: SYSTEM_PROGRAM }.to_account_metas(None),
+        data: ix::Deposit { amount: 20 * USD }.data(),
+    };
+    let relayer = env.relayer.insecure_clone();
+    let tx = Transaction::new(&[&relayer, &alice], Message::new(&[i], Some(&relayer.pubkey())), env.svm.latest_blockhash());
+    let meta = env.svm.send_transaction(tx).unwrap();
+    let tag = anchor_lang::event::EVENT_IX_TAG_LE;
+    let found = meta.inner_instructions.iter().flatten().any(|inner| inner.instruction.data.starts_with(tag));
+    assert!(found, "Deposited must be emitted as a self-CPI");
 }

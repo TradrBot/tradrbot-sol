@@ -62,7 +62,7 @@ export function getInitializeDiscriminatorBytes() {
 export type InitializeInstruction<
   TProgram extends string = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
   TAccountAdmin extends string | AccountMeta<string> = string,
-  TAccountProgram extends string | AccountMeta<string> =
+  TAccountSelfProgram extends string | AccountMeta<string> =
     "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TAccountProgramData extends string | AccountMeta<string> = string,
   TAccountConfig extends string | AccountMeta<string> = string,
@@ -74,6 +74,10 @@ export type InitializeInstruction<
     "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -83,9 +87,9 @@ export type InitializeInstruction<
         ? WritableSignerAccount<TAccountAdmin> &
             AccountSignerMeta<TAccountAdmin>
         : TAccountAdmin,
-      TAccountProgram extends string
-        ? ReadonlyAccount<TAccountProgram>
-        : TAccountProgram,
+      TAccountSelfProgram extends string
+        ? ReadonlyAccount<TAccountSelfProgram>
+        : TAccountSelfProgram,
       TAccountProgramData extends string
         ? ReadonlyAccount<TAccountProgramData>
         : TAccountProgramData,
@@ -107,6 +111,12 @@ export type InitializeInstruction<
       TAccountSystemProgram extends string
         ? ReadonlyAccount<TAccountSystemProgram>
         : TAccountSystemProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -177,7 +187,7 @@ export function getInitializeInstructionDataCodec(): FixedSizeCodec<
 
 export type InitializeAsyncInput<
   TAccountAdmin extends string = string,
-  TAccountProgram extends string = string,
+  TAccountSelfProgram extends string = string,
   TAccountProgramData extends string = string,
   TAccountConfig extends string = string,
   TAccountCollateralMint extends string = string,
@@ -185,10 +195,12 @@ export type InitializeAsyncInput<
   TAccountTokenProgram extends string = string,
   TAccountAssociatedTokenProgram extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   /** Must be the program's upgrade authority, so nobody can front-run the first initialize. */
   admin: TransactionSigner<TAccountAdmin>;
-  program?: Address<TAccountProgram>;
+  selfProgram?: Address<TAccountSelfProgram>;
   programData: Address<TAccountProgramData>;
   config?: Address<TAccountConfig>;
   collateralMint: Address<TAccountCollateralMint>;
@@ -196,6 +208,8 @@ export type InitializeAsyncInput<
   tokenProgram?: Address<TAccountTokenProgram>;
   associatedTokenProgram?: Address<TAccountAssociatedTokenProgram>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   executor: InitializeInstructionDataArgs["executor"];
   guardian: InitializeInstructionDataArgs["guardian"];
   marketKeeper: InitializeInstructionDataArgs["marketKeeper"];
@@ -208,7 +222,7 @@ export type InitializeAsyncInput<
 
 export async function getInitializeInstructionAsync<
   TAccountAdmin extends string,
-  TAccountProgram extends string,
+  TAccountSelfProgram extends string,
   TAccountProgramData extends string,
   TAccountConfig extends string,
   TAccountCollateralMint extends string,
@@ -216,32 +230,38 @@ export async function getInitializeInstructionAsync<
   TAccountTokenProgram extends string,
   TAccountAssociatedTokenProgram extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: InitializeAsyncInput<
     TAccountAdmin,
-    TAccountProgram,
+    TAccountSelfProgram,
     TAccountProgramData,
     TAccountConfig,
     TAccountCollateralMint,
     TAccountVault,
     TAccountTokenProgram,
     TAccountAssociatedTokenProgram,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
   InitializeInstruction<
     TProgramAddress,
     TAccountAdmin,
-    TAccountProgram,
+    TAccountSelfProgram,
     TAccountProgramData,
     TAccountConfig,
     TAccountCollateralMint,
     TAccountVault,
     TAccountTokenProgram,
     TAccountAssociatedTokenProgram,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -251,7 +271,7 @@ export async function getInitializeInstructionAsync<
   // Original accounts.
   const originalAccounts = {
     admin: { value: input.admin ?? null, isWritable: true },
-    program: { value: input.program ?? null, isWritable: false },
+    selfProgram: { value: input.selfProgram ?? null, isWritable: false },
     programData: { value: input.programData ?? null, isWritable: false },
     config: { value: input.config ?? null, isWritable: true },
     collateralMint: { value: input.collateralMint ?? null, isWritable: false },
@@ -262,6 +282,8 @@ export async function getInitializeInstructionAsync<
       isWritable: false,
     },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -272,8 +294,8 @@ export async function getInitializeInstructionAsync<
   const args = { ...input };
 
   // Resolve default values.
-  if (!accounts.program.value) {
-    accounts.program.value =
+  if (!accounts.selfProgram.value) {
+    accounts.selfProgram.value =
       "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh" as Address<"GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh">;
   }
   if (!accounts.config.value) {
@@ -304,12 +326,20 @@ export async function getInitializeInstructionAsync<
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
       getAccountMeta(accounts.admin),
-      getAccountMeta(accounts.program),
+      getAccountMeta(accounts.selfProgram),
       getAccountMeta(accounts.programData),
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.collateralMint),
@@ -317,6 +347,8 @@ export async function getInitializeInstructionAsync<
       getAccountMeta(accounts.tokenProgram),
       getAccountMeta(accounts.associatedTokenProgram),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getInitializeInstructionDataEncoder().encode(
       args as InitializeInstructionDataArgs,
@@ -325,20 +357,22 @@ export async function getInitializeInstructionAsync<
   } as InitializeInstruction<
     TProgramAddress,
     TAccountAdmin,
-    TAccountProgram,
+    TAccountSelfProgram,
     TAccountProgramData,
     TAccountConfig,
     TAccountCollateralMint,
     TAccountVault,
     TAccountTokenProgram,
     TAccountAssociatedTokenProgram,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
 export type InitializeInput<
   TAccountAdmin extends string = string,
-  TAccountProgram extends string = string,
+  TAccountSelfProgram extends string = string,
   TAccountProgramData extends string = string,
   TAccountConfig extends string = string,
   TAccountCollateralMint extends string = string,
@@ -346,10 +380,12 @@ export type InitializeInput<
   TAccountTokenProgram extends string = string,
   TAccountAssociatedTokenProgram extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   /** Must be the program's upgrade authority, so nobody can front-run the first initialize. */
   admin: TransactionSigner<TAccountAdmin>;
-  program?: Address<TAccountProgram>;
+  selfProgram?: Address<TAccountSelfProgram>;
   programData: Address<TAccountProgramData>;
   config: Address<TAccountConfig>;
   collateralMint: Address<TAccountCollateralMint>;
@@ -357,6 +393,8 @@ export type InitializeInput<
   tokenProgram?: Address<TAccountTokenProgram>;
   associatedTokenProgram?: Address<TAccountAssociatedTokenProgram>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   executor: InitializeInstructionDataArgs["executor"];
   guardian: InitializeInstructionDataArgs["guardian"];
   marketKeeper: InitializeInstructionDataArgs["marketKeeper"];
@@ -369,7 +407,7 @@ export type InitializeInput<
 
 export function getInitializeInstruction<
   TAccountAdmin extends string,
-  TAccountProgram extends string,
+  TAccountSelfProgram extends string,
   TAccountProgramData extends string,
   TAccountConfig extends string,
   TAccountCollateralMint extends string,
@@ -377,31 +415,37 @@ export function getInitializeInstruction<
   TAccountTokenProgram extends string,
   TAccountAssociatedTokenProgram extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: InitializeInput<
     TAccountAdmin,
-    TAccountProgram,
+    TAccountSelfProgram,
     TAccountProgramData,
     TAccountConfig,
     TAccountCollateralMint,
     TAccountVault,
     TAccountTokenProgram,
     TAccountAssociatedTokenProgram,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): InitializeInstruction<
   TProgramAddress,
   TAccountAdmin,
-  TAccountProgram,
+  TAccountSelfProgram,
   TAccountProgramData,
   TAccountConfig,
   TAccountCollateralMint,
   TAccountVault,
   TAccountTokenProgram,
   TAccountAssociatedTokenProgram,
-  TAccountSystemProgram
+  TAccountSystemProgram,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -410,7 +454,7 @@ export function getInitializeInstruction<
   // Original accounts.
   const originalAccounts = {
     admin: { value: input.admin ?? null, isWritable: true },
-    program: { value: input.program ?? null, isWritable: false },
+    selfProgram: { value: input.selfProgram ?? null, isWritable: false },
     programData: { value: input.programData ?? null, isWritable: false },
     config: { value: input.config ?? null, isWritable: true },
     collateralMint: { value: input.collateralMint ?? null, isWritable: false },
@@ -421,6 +465,8 @@ export function getInitializeInstruction<
       isWritable: false,
     },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -431,8 +477,8 @@ export function getInitializeInstruction<
   const args = { ...input };
 
   // Resolve default values.
-  if (!accounts.program.value) {
-    accounts.program.value =
+  if (!accounts.selfProgram.value) {
+    accounts.selfProgram.value =
       "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh" as Address<"GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh">;
   }
   if (!accounts.tokenProgram.value) {
@@ -447,12 +493,20 @@ export function getInitializeInstruction<
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
       getAccountMeta(accounts.admin),
-      getAccountMeta(accounts.program),
+      getAccountMeta(accounts.selfProgram),
       getAccountMeta(accounts.programData),
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.collateralMint),
@@ -460,6 +514,8 @@ export function getInitializeInstruction<
       getAccountMeta(accounts.tokenProgram),
       getAccountMeta(accounts.associatedTokenProgram),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getInitializeInstructionDataEncoder().encode(
       args as InitializeInstructionDataArgs,
@@ -468,14 +524,16 @@ export function getInitializeInstruction<
   } as InitializeInstruction<
     TProgramAddress,
     TAccountAdmin,
-    TAccountProgram,
+    TAccountSelfProgram,
     TAccountProgramData,
     TAccountConfig,
     TAccountCollateralMint,
     TAccountVault,
     TAccountTokenProgram,
     TAccountAssociatedTokenProgram,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -487,7 +545,7 @@ export type ParsedInitializeInstruction<
   accounts: {
     /** Must be the program's upgrade authority, so nobody can front-run the first initialize. */
     admin: TAccountMetas[0];
-    program: TAccountMetas[1];
+    selfProgram: TAccountMetas[1];
     programData: TAccountMetas[2];
     config: TAccountMetas[3];
     collateralMint: TAccountMetas[4];
@@ -495,6 +553,8 @@ export type ParsedInitializeInstruction<
     tokenProgram: TAccountMetas[6];
     associatedTokenProgram: TAccountMetas[7];
     systemProgram: TAccountMetas[8];
+    eventAuthority: TAccountMetas[9];
+    program: TAccountMetas[10];
   };
   data: InitializeInstructionData;
 };
@@ -507,7 +567,7 @@ export function parseInitializeInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedInitializeInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 9) {
+  if (instruction.accounts.length < 11) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -521,7 +581,7 @@ export function parseInitializeInstruction<
     programAddress: instruction.programAddress,
     accounts: {
       admin: getNextAccount(),
-      program: getNextAccount(),
+      selfProgram: getNextAccount(),
       programData: getNextAccount(),
       config: getNextAccount(),
       collateralMint: getNextAccount(),
@@ -529,6 +589,8 @@ export function parseInitializeInstruction<
       tokenProgram: getNextAccount(),
       associatedTokenProgram: getNextAccount(),
       systemProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getInitializeInstructionDataDecoder().decode(instruction.data),
   };

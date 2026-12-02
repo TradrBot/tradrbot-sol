@@ -83,7 +83,7 @@ if (!(await exists(config))) {
   await run("initialize", [await getInitializeInstructionAsync({
     admin, collateralMint, tokenProgram,
     // initialize only accepts the program's upgrade authority (the deployer) as admin
-    program: TRADRBOT_SOLANA_PROGRAM_ADDRESS,
+    selfProgram: TRADRBOT_SOLANA_PROGRAM_ADDRESS,
     programData: (await getProgramDerivedAddress({ programAddress: LOADER, seeds: [getAddressEncoder().encode(TRADRBOT_SOLANA_PROGRAM_ADDRESS)] }))[0],
     executor: relayer, guardian: keeper, marketKeeper: keeper, agentRegistrar: keeper, devFeeRecipient: treasury, distributor: keeper,
     fees: { winFeeBps: 200, lossFeeBps: 200, liqFeeBps: 200 },

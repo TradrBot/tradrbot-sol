@@ -1,6 +1,7 @@
 // Generates the typed TS client from the Anchor IDL: one source of truth for the backend and the app.
 import { readFileSync } from "node:fs";
-import { createFromRoot } from "codama";
+import { createFromRoot, programIdValueNode, publicKeyValueNode, setInstructionAccountDefaultValuesVisitor } from "codama";
+import { getProgramDerivedAddress } from "@solana/kit";
 import { rootNodeFromAnchor } from "@codama/nodes-from-anchor";
 import { renderVisitor } from "@codama/renderers-js";
 
@@ -11,5 +12,11 @@ for (const ix of idl.instructions)
   for (const a of ix.accounts)
     if (a.pda?.seeds?.some((s) => s.kind === "account" && s.path.split(".")[0] === a.name)) delete a.pda;
 const codama = createFromRoot(rootNodeFromAnchor(idl));
+// Event CPI accounts (#[event_cpi]): fixed for the program, so callers never pass them.
+const [eventAuthority] = await getProgramDerivedAddress({ programAddress: idl.address, seeds: ["__event_authority"] });
+codama.update(setInstructionAccountDefaultValuesVisitor([
+  { account: "eventAuthority", defaultValue: publicKeyValueNode(eventAuthority) },
+  { account: "program", defaultValue: programIdValueNode() },
+]));
 await codama.accept(renderVisitor(new URL("./src/generated", import.meta.url).pathname, { deleteFolderBeforeRendering: true, formatCode: true }));
 console.log("generated src/generated");

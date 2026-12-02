@@ -24,6 +24,7 @@ import {
   type Instruction,
   type InstructionWithAccounts,
   type InstructionWithData,
+  type ReadonlyAccount,
   type ReadonlySignerAccount,
   type ReadonlyUint8Array,
   type TransactionSigner,
@@ -47,6 +48,10 @@ export type RevokeSessionInstruction<
   TAccountUser extends string | AccountMeta<string> = string,
   TAccountSession extends string | AccountMeta<string> = string,
   TAccountRentPayer extends string | AccountMeta<string> = string,
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -61,6 +66,12 @@ export type RevokeSessionInstruction<
       TAccountRentPayer extends string
         ? WritableAccount<TAccountRentPayer>
         : TAccountRentPayer,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -98,25 +109,39 @@ export type RevokeSessionInput<
   TAccountUser extends string = string,
   TAccountSession extends string = string,
   TAccountRentPayer extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   user: TransactionSigner<TAccountUser>;
   session: Address<TAccountSession>;
   rentPayer: Address<TAccountRentPayer>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export function getRevokeSessionInstruction<
   TAccountUser extends string,
   TAccountSession extends string,
   TAccountRentPayer extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
-  input: RevokeSessionInput<TAccountUser, TAccountSession, TAccountRentPayer>,
+  input: RevokeSessionInput<
+    TAccountUser,
+    TAccountSession,
+    TAccountRentPayer,
+    TAccountEventAuthority,
+    TAccountProgram
+  >,
   config?: { programAddress?: TProgramAddress },
 ): RevokeSessionInstruction<
   TProgramAddress,
   TAccountUser,
   TAccountSession,
-  TAccountRentPayer
+  TAccountRentPayer,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -127,11 +152,23 @@ export function getRevokeSessionInstruction<
     user: { value: input.user ?? null, isWritable: false },
     session: { value: input.session ?? null, isWritable: true },
     rentPayer: { value: input.rentPayer ?? null, isWritable: true },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
     ResolvedAccount
   >;
+
+  // Resolve default values.
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -139,6 +176,8 @@ export function getRevokeSessionInstruction<
       getAccountMeta(accounts.user),
       getAccountMeta(accounts.session),
       getAccountMeta(accounts.rentPayer),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getRevokeSessionInstructionDataEncoder().encode({}),
     programAddress,
@@ -146,7 +185,9 @@ export function getRevokeSessionInstruction<
     TProgramAddress,
     TAccountUser,
     TAccountSession,
-    TAccountRentPayer
+    TAccountRentPayer,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -159,6 +200,8 @@ export type ParsedRevokeSessionInstruction<
     user: TAccountMetas[0];
     session: TAccountMetas[1];
     rentPayer: TAccountMetas[2];
+    eventAuthority: TAccountMetas[3];
+    program: TAccountMetas[4];
   };
   data: RevokeSessionInstructionData;
 };
@@ -171,7 +214,7 @@ export function parseRevokeSessionInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedRevokeSessionInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 3) {
+  if (instruction.accounts.length < 5) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -187,6 +230,8 @@ export function parseRevokeSessionInstruction<
       user: getNextAccount(),
       session: getNextAccount(),
       rentPayer: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getRevokeSessionInstructionDataDecoder().decode(instruction.data),
   };

@@ -62,6 +62,10 @@ export type ClosePositionInstruction<
   TAccountPriceUpdate extends string | AccountMeta<string> = string,
   TAccountSystemProgram extends string | AccountMeta<string> =
     "11111111111111111111111111111111",
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -99,6 +103,12 @@ export type ClosePositionInstruction<
       TAccountSystemProgram extends string
         ? ReadonlyAccount<TAccountSystemProgram>
         : TAccountSystemProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -154,6 +164,8 @@ export type ClosePositionAsyncInput<
   TAccountRentPayer extends string = string,
   TAccountPriceUpdate extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   executor: TransactionSigner<TAccountExecutor>;
   authority: TransactionSigner<TAccountAuthority>;
@@ -165,6 +177,8 @@ export type ClosePositionAsyncInput<
   rentPayer: Address<TAccountRentPayer>;
   priceUpdate: Address<TAccountPriceUpdate>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   priceLimit: ClosePositionInstructionDataArgs["priceLimit"];
   signedAt: ClosePositionInstructionDataArgs["signedAt"];
 };
@@ -180,6 +194,8 @@ export async function getClosePositionInstructionAsync<
   TAccountRentPayer extends string,
   TAccountPriceUpdate extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: ClosePositionAsyncInput<
@@ -192,7 +208,9 @@ export async function getClosePositionInstructionAsync<
     TAccountPosition,
     TAccountRentPayer,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
@@ -207,7 +225,9 @@ export async function getClosePositionInstructionAsync<
     TAccountPosition,
     TAccountRentPayer,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -226,6 +246,8 @@ export async function getClosePositionInstructionAsync<
     rentPayer: { value: input.rentPayer ?? null, isWritable: true },
     priceUpdate: { value: input.priceUpdate ?? null, isWritable: false },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -243,6 +265,14 @@ export async function getClosePositionInstructionAsync<
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -257,6 +287,8 @@ export async function getClosePositionInstructionAsync<
       getAccountMeta(accounts.rentPayer),
       getAccountMeta(accounts.priceUpdate),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getClosePositionInstructionDataEncoder().encode(
       args as ClosePositionInstructionDataArgs,
@@ -273,7 +305,9 @@ export async function getClosePositionInstructionAsync<
     TAccountPosition,
     TAccountRentPayer,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -288,6 +322,8 @@ export type ClosePositionInput<
   TAccountRentPayer extends string = string,
   TAccountPriceUpdate extends string = string,
   TAccountSystemProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   executor: TransactionSigner<TAccountExecutor>;
   authority: TransactionSigner<TAccountAuthority>;
@@ -299,6 +335,8 @@ export type ClosePositionInput<
   rentPayer: Address<TAccountRentPayer>;
   priceUpdate: Address<TAccountPriceUpdate>;
   systemProgram?: Address<TAccountSystemProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   priceLimit: ClosePositionInstructionDataArgs["priceLimit"];
   signedAt: ClosePositionInstructionDataArgs["signedAt"];
 };
@@ -314,6 +352,8 @@ export function getClosePositionInstruction<
   TAccountRentPayer extends string,
   TAccountPriceUpdate extends string,
   TAccountSystemProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: ClosePositionInput<
@@ -326,7 +366,9 @@ export function getClosePositionInstruction<
     TAccountPosition,
     TAccountRentPayer,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): ClosePositionInstruction<
@@ -340,7 +382,9 @@ export function getClosePositionInstruction<
   TAccountPosition,
   TAccountRentPayer,
   TAccountPriceUpdate,
-  TAccountSystemProgram
+  TAccountSystemProgram,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -358,6 +402,8 @@ export function getClosePositionInstruction<
     rentPayer: { value: input.rentPayer ?? null, isWritable: true },
     priceUpdate: { value: input.priceUpdate ?? null, isWritable: false },
     systemProgram: { value: input.systemProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -371,6 +417,14 @@ export function getClosePositionInstruction<
   if (!accounts.systemProgram.value) {
     accounts.systemProgram.value =
       "11111111111111111111111111111111" as Address<"11111111111111111111111111111111">;
+  }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
   }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
@@ -386,6 +440,8 @@ export function getClosePositionInstruction<
       getAccountMeta(accounts.rentPayer),
       getAccountMeta(accounts.priceUpdate),
       getAccountMeta(accounts.systemProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getClosePositionInstructionDataEncoder().encode(
       args as ClosePositionInstructionDataArgs,
@@ -402,7 +458,9 @@ export function getClosePositionInstruction<
     TAccountPosition,
     TAccountRentPayer,
     TAccountPriceUpdate,
-    TAccountSystemProgram
+    TAccountSystemProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -422,6 +480,8 @@ export type ParsedClosePositionInstruction<
     rentPayer: TAccountMetas[7];
     priceUpdate: TAccountMetas[8];
     systemProgram: TAccountMetas[9];
+    eventAuthority: TAccountMetas[10];
+    program: TAccountMetas[11];
   };
   data: ClosePositionInstructionData;
 };
@@ -434,7 +494,7 @@ export function parseClosePositionInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedClosePositionInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 10) {
+  if (instruction.accounts.length < 12) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -463,6 +523,8 @@ export function parseClosePositionInstruction<
       rentPayer: getNextAccount(),
       priceUpdate: getNextAccount(),
       systemProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getClosePositionInstructionDataDecoder().decode(instruction.data),
   };

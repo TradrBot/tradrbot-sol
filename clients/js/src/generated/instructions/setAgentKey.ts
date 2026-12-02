@@ -51,6 +51,10 @@ export type SetAgentKeyInstruction<
   TAccountSigner extends string | AccountMeta<string> = string,
   TAccountConfig extends string | AccountMeta<string> = string,
   TAccountSession extends string | AccountMeta<string> = string,
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -66,6 +70,12 @@ export type SetAgentKeyInstruction<
       TAccountSession extends string
         ? WritableAccount<TAccountSession>
         : TAccountSession,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -108,10 +118,14 @@ export type SetAgentKeyAsyncInput<
   TAccountSigner extends string = string,
   TAccountConfig extends string = string,
   TAccountSession extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   signer: TransactionSigner<TAccountSigner>;
   config?: Address<TAccountConfig>;
   session: Address<TAccountSession>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   isAgent: SetAgentKeyInstructionDataArgs["isAgent"];
 };
 
@@ -119,16 +133,26 @@ export async function getSetAgentKeyInstructionAsync<
   TAccountSigner extends string,
   TAccountConfig extends string,
   TAccountSession extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
-  input: SetAgentKeyAsyncInput<TAccountSigner, TAccountConfig, TAccountSession>,
+  input: SetAgentKeyAsyncInput<
+    TAccountSigner,
+    TAccountConfig,
+    TAccountSession,
+    TAccountEventAuthority,
+    TAccountProgram
+  >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
   SetAgentKeyInstruction<
     TProgramAddress,
     TAccountSigner,
     TAccountConfig,
-    TAccountSession
+    TAccountSession,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -140,6 +164,8 @@ export async function getSetAgentKeyInstructionAsync<
     signer: { value: input.signer ?? null, isWritable: false },
     config: { value: input.config ?? null, isWritable: false },
     session: { value: input.session ?? null, isWritable: true },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -153,6 +179,14 @@ export async function getSetAgentKeyInstructionAsync<
   if (!accounts.config.value) {
     accounts.config.value = await findConfigPda();
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -160,6 +194,8 @@ export async function getSetAgentKeyInstructionAsync<
       getAccountMeta(accounts.signer),
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.session),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getSetAgentKeyInstructionDataEncoder().encode(
       args as SetAgentKeyInstructionDataArgs,
@@ -169,7 +205,9 @@ export async function getSetAgentKeyInstructionAsync<
     TProgramAddress,
     TAccountSigner,
     TAccountConfig,
-    TAccountSession
+    TAccountSession,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -177,10 +215,14 @@ export type SetAgentKeyInput<
   TAccountSigner extends string = string,
   TAccountConfig extends string = string,
   TAccountSession extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   signer: TransactionSigner<TAccountSigner>;
   config: Address<TAccountConfig>;
   session: Address<TAccountSession>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   isAgent: SetAgentKeyInstructionDataArgs["isAgent"];
 };
 
@@ -188,15 +230,25 @@ export function getSetAgentKeyInstruction<
   TAccountSigner extends string,
   TAccountConfig extends string,
   TAccountSession extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
-  input: SetAgentKeyInput<TAccountSigner, TAccountConfig, TAccountSession>,
+  input: SetAgentKeyInput<
+    TAccountSigner,
+    TAccountConfig,
+    TAccountSession,
+    TAccountEventAuthority,
+    TAccountProgram
+  >,
   config?: { programAddress?: TProgramAddress },
 ): SetAgentKeyInstruction<
   TProgramAddress,
   TAccountSigner,
   TAccountConfig,
-  TAccountSession
+  TAccountSession,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -207,6 +259,8 @@ export function getSetAgentKeyInstruction<
     signer: { value: input.signer ?? null, isWritable: false },
     config: { value: input.config ?? null, isWritable: false },
     session: { value: input.session ?? null, isWritable: true },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -216,12 +270,24 @@ export function getSetAgentKeyInstruction<
   // Original args.
   const args = { ...input };
 
+  // Resolve default values.
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
+
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
     accounts: [
       getAccountMeta(accounts.signer),
       getAccountMeta(accounts.config),
       getAccountMeta(accounts.session),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getSetAgentKeyInstructionDataEncoder().encode(
       args as SetAgentKeyInstructionDataArgs,
@@ -231,7 +297,9 @@ export function getSetAgentKeyInstruction<
     TProgramAddress,
     TAccountSigner,
     TAccountConfig,
-    TAccountSession
+    TAccountSession,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -244,6 +312,8 @@ export type ParsedSetAgentKeyInstruction<
     signer: TAccountMetas[0];
     config: TAccountMetas[1];
     session: TAccountMetas[2];
+    eventAuthority: TAccountMetas[3];
+    program: TAccountMetas[4];
   };
   data: SetAgentKeyInstructionData;
 };
@@ -256,7 +326,7 @@ export function parseSetAgentKeyInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedSetAgentKeyInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 3) {
+  if (instruction.accounts.length < 5) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -272,6 +342,8 @@ export function parseSetAgentKeyInstruction<
       signer: getNextAccount(),
       config: getNextAccount(),
       session: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getSetAgentKeyInstructionDataDecoder().decode(instruction.data),
   };

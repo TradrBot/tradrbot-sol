@@ -22,7 +22,7 @@ custom-panic = []
 
 
 [dependencies]
-anchor-lang = { version = "1.0.0", features = ["init-if-needed"] }
+anchor-lang = { version = "1.0.0", features = ["init-if-needed", "event-cpi"] }
 anchor-spl = { version = "1.0.0", default-features = false, features = ["solana-v3", "token", "token_2022", "associated_token"] }
 uint = { version = "0.10", default-features = false }
 

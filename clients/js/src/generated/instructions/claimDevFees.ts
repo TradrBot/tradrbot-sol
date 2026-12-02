@@ -53,6 +53,10 @@ export type ClaimDevFeesInstruction<
   TAccountCollateralMint extends string | AccountMeta<string> = string,
   TAccountTokenProgram extends string | AccountMeta<string> =
     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -75,6 +79,12 @@ export type ClaimDevFeesInstruction<
       TAccountTokenProgram extends string
         ? ReadonlyAccount<TAccountTokenProgram>
         : TAccountTokenProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -113,6 +123,8 @@ export type ClaimDevFeesAsyncInput<
   TAccountVault extends string = string,
   TAccountCollateralMint extends string = string,
   TAccountTokenProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   recipient: TransactionSigner<TAccountRecipient>;
   config?: Address<TAccountConfig>;
@@ -120,6 +132,8 @@ export type ClaimDevFeesAsyncInput<
   vault: Address<TAccountVault>;
   collateralMint: Address<TAccountCollateralMint>;
   tokenProgram?: Address<TAccountTokenProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export async function getClaimDevFeesInstructionAsync<
@@ -129,6 +143,8 @@ export async function getClaimDevFeesInstructionAsync<
   TAccountVault extends string,
   TAccountCollateralMint extends string,
   TAccountTokenProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: ClaimDevFeesAsyncInput<
@@ -137,7 +153,9 @@ export async function getClaimDevFeesInstructionAsync<
     TAccountTo,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
@@ -148,7 +166,9 @@ export async function getClaimDevFeesInstructionAsync<
     TAccountTo,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -163,6 +183,8 @@ export async function getClaimDevFeesInstructionAsync<
     vault: { value: input.vault ?? null, isWritable: true },
     collateralMint: { value: input.collateralMint ?? null, isWritable: false },
     tokenProgram: { value: input.tokenProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -177,6 +199,14 @@ export async function getClaimDevFeesInstructionAsync<
     accounts.tokenProgram.value =
       "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" as Address<"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -187,6 +217,8 @@ export async function getClaimDevFeesInstructionAsync<
       getAccountMeta(accounts.vault),
       getAccountMeta(accounts.collateralMint),
       getAccountMeta(accounts.tokenProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getClaimDevFeesInstructionDataEncoder().encode({}),
     programAddress,
@@ -197,7 +229,9 @@ export async function getClaimDevFeesInstructionAsync<
     TAccountTo,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -208,6 +242,8 @@ export type ClaimDevFeesInput<
   TAccountVault extends string = string,
   TAccountCollateralMint extends string = string,
   TAccountTokenProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   recipient: TransactionSigner<TAccountRecipient>;
   config: Address<TAccountConfig>;
@@ -215,6 +251,8 @@ export type ClaimDevFeesInput<
   vault: Address<TAccountVault>;
   collateralMint: Address<TAccountCollateralMint>;
   tokenProgram?: Address<TAccountTokenProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
 };
 
 export function getClaimDevFeesInstruction<
@@ -224,6 +262,8 @@ export function getClaimDevFeesInstruction<
   TAccountVault extends string,
   TAccountCollateralMint extends string,
   TAccountTokenProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: ClaimDevFeesInput<
@@ -232,7 +272,9 @@ export function getClaimDevFeesInstruction<
     TAccountTo,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): ClaimDevFeesInstruction<
@@ -242,7 +284,9 @@ export function getClaimDevFeesInstruction<
   TAccountTo,
   TAccountVault,
   TAccountCollateralMint,
-  TAccountTokenProgram
+  TAccountTokenProgram,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -256,6 +300,8 @@ export function getClaimDevFeesInstruction<
     vault: { value: input.vault ?? null, isWritable: true },
     collateralMint: { value: input.collateralMint ?? null, isWritable: false },
     tokenProgram: { value: input.tokenProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -267,6 +313,14 @@ export function getClaimDevFeesInstruction<
     accounts.tokenProgram.value =
       "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" as Address<"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -277,6 +331,8 @@ export function getClaimDevFeesInstruction<
       getAccountMeta(accounts.vault),
       getAccountMeta(accounts.collateralMint),
       getAccountMeta(accounts.tokenProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getClaimDevFeesInstructionDataEncoder().encode({}),
     programAddress,
@@ -287,7 +343,9 @@ export function getClaimDevFeesInstruction<
     TAccountTo,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -303,6 +361,8 @@ export type ParsedClaimDevFeesInstruction<
     vault: TAccountMetas[3];
     collateralMint: TAccountMetas[4];
     tokenProgram: TAccountMetas[5];
+    eventAuthority: TAccountMetas[6];
+    program: TAccountMetas[7];
   };
   data: ClaimDevFeesInstructionData;
 };
@@ -315,7 +375,7 @@ export function parseClaimDevFeesInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedClaimDevFeesInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 6) {
+  if (instruction.accounts.length < 8) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -334,6 +394,8 @@ export function parseClaimDevFeesInstruction<
       vault: getNextAccount(),
       collateralMint: getNextAccount(),
       tokenProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getClaimDevFeesInstructionDataDecoder().decode(instruction.data),
   };

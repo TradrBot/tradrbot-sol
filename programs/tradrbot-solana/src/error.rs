@@ -70,6 +70,8 @@ pub enum ErrorCode {
     OverBudget,
     #[msg("Deposit first: the account is not activated")]
     NotActivated,
+    #[msg("Session is still live")]
+    SessionLive,
     #[msg("Math overflow")]
     MathOverflow,
 }

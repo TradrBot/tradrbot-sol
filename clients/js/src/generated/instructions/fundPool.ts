@@ -53,6 +53,10 @@ export type FundPoolInstruction<
   TAccountCollateralMint extends string | AccountMeta<string> = string,
   TAccountTokenProgram extends string | AccountMeta<string> =
     "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  TAccountEventAuthority extends string | AccountMeta<string> =
+    "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk",
+  TAccountProgram extends string | AccountMeta<string> =
+    "GjUSGTPd7JG7pQ7iDWZuzkXNWTsSoLQ8NUpLeoB5iNGh",
   TRemainingAccounts extends readonly AccountMeta<string>[] = [],
 > = Instruction<TProgram> &
   InstructionWithData<ReadonlyUint8Array> &
@@ -77,6 +81,12 @@ export type FundPoolInstruction<
       TAccountTokenProgram extends string
         ? ReadonlyAccount<TAccountTokenProgram>
         : TAccountTokenProgram,
+      TAccountEventAuthority extends string
+        ? ReadonlyAccount<TAccountEventAuthority>
+        : TAccountEventAuthority,
+      TAccountProgram extends string
+        ? ReadonlyAccount<TAccountProgram>
+        : TAccountProgram,
       ...TRemainingAccounts,
     ]
   >;
@@ -122,6 +132,8 @@ export type FundPoolAsyncInput<
   TAccountVault extends string = string,
   TAccountCollateralMint extends string = string,
   TAccountTokenProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   funder: TransactionSigner<TAccountFunder>;
   config?: Address<TAccountConfig>;
@@ -129,6 +141,8 @@ export type FundPoolAsyncInput<
   vault: Address<TAccountVault>;
   collateralMint: Address<TAccountCollateralMint>;
   tokenProgram?: Address<TAccountTokenProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   amount: FundPoolInstructionDataArgs["amount"];
 };
 
@@ -139,6 +153,8 @@ export async function getFundPoolInstructionAsync<
   TAccountVault extends string,
   TAccountCollateralMint extends string,
   TAccountTokenProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: FundPoolAsyncInput<
@@ -147,7 +163,9 @@ export async function getFundPoolInstructionAsync<
     TAccountFunderToken,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): Promise<
@@ -158,7 +176,9 @@ export async function getFundPoolInstructionAsync<
     TAccountFunderToken,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >
 > {
   // Program address.
@@ -173,6 +193,8 @@ export async function getFundPoolInstructionAsync<
     vault: { value: input.vault ?? null, isWritable: true },
     collateralMint: { value: input.collateralMint ?? null, isWritable: false },
     tokenProgram: { value: input.tokenProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -190,6 +212,14 @@ export async function getFundPoolInstructionAsync<
     accounts.tokenProgram.value =
       "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" as Address<"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -200,6 +230,8 @@ export async function getFundPoolInstructionAsync<
       getAccountMeta(accounts.vault),
       getAccountMeta(accounts.collateralMint),
       getAccountMeta(accounts.tokenProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getFundPoolInstructionDataEncoder().encode(
       args as FundPoolInstructionDataArgs,
@@ -212,7 +244,9 @@ export async function getFundPoolInstructionAsync<
     TAccountFunderToken,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -223,6 +257,8 @@ export type FundPoolInput<
   TAccountVault extends string = string,
   TAccountCollateralMint extends string = string,
   TAccountTokenProgram extends string = string,
+  TAccountEventAuthority extends string = string,
+  TAccountProgram extends string = string,
 > = {
   funder: TransactionSigner<TAccountFunder>;
   config: Address<TAccountConfig>;
@@ -230,6 +266,8 @@ export type FundPoolInput<
   vault: Address<TAccountVault>;
   collateralMint: Address<TAccountCollateralMint>;
   tokenProgram?: Address<TAccountTokenProgram>;
+  eventAuthority?: Address<TAccountEventAuthority>;
+  program?: Address<TAccountProgram>;
   amount: FundPoolInstructionDataArgs["amount"];
 };
 
@@ -240,6 +278,8 @@ export function getFundPoolInstruction<
   TAccountVault extends string,
   TAccountCollateralMint extends string,
   TAccountTokenProgram extends string,
+  TAccountEventAuthority extends string,
+  TAccountProgram extends string,
   TProgramAddress extends Address = typeof TRADRBOT_SOLANA_PROGRAM_ADDRESS,
 >(
   input: FundPoolInput<
@@ -248,7 +288,9 @@ export function getFundPoolInstruction<
     TAccountFunderToken,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >,
   config?: { programAddress?: TProgramAddress },
 ): FundPoolInstruction<
@@ -258,7 +300,9 @@ export function getFundPoolInstruction<
   TAccountFunderToken,
   TAccountVault,
   TAccountCollateralMint,
-  TAccountTokenProgram
+  TAccountTokenProgram,
+  TAccountEventAuthority,
+  TAccountProgram
 > {
   // Program address.
   const programAddress =
@@ -272,6 +316,8 @@ export function getFundPoolInstruction<
     vault: { value: input.vault ?? null, isWritable: true },
     collateralMint: { value: input.collateralMint ?? null, isWritable: false },
     tokenProgram: { value: input.tokenProgram ?? null, isWritable: false },
+    eventAuthority: { value: input.eventAuthority ?? null, isWritable: false },
+    program: { value: input.program ?? null, isWritable: false },
   };
   const accounts = originalAccounts as Record<
     keyof typeof originalAccounts,
@@ -286,6 +332,14 @@ export function getFundPoolInstruction<
     accounts.tokenProgram.value =
       "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" as Address<"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA">;
   }
+  if (!accounts.eventAuthority.value) {
+    accounts.eventAuthority.value =
+      "96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk" as Address<"96sXUafxHYn6LPRTA7xyKSguz7YYreRuzJHSKnJ5ufXk">;
+  }
+  if (!accounts.program.value) {
+    accounts.program.value = programAddress;
+    accounts.program.isWritable = false;
+  }
 
   const getAccountMeta = getAccountMetaFactory(programAddress, "programId");
   return Object.freeze({
@@ -296,6 +350,8 @@ export function getFundPoolInstruction<
       getAccountMeta(accounts.vault),
       getAccountMeta(accounts.collateralMint),
       getAccountMeta(accounts.tokenProgram),
+      getAccountMeta(accounts.eventAuthority),
+      getAccountMeta(accounts.program),
     ],
     data: getFundPoolInstructionDataEncoder().encode(
       args as FundPoolInstructionDataArgs,
@@ -308,7 +364,9 @@ export function getFundPoolInstruction<
     TAccountFunderToken,
     TAccountVault,
     TAccountCollateralMint,
-    TAccountTokenProgram
+    TAccountTokenProgram,
+    TAccountEventAuthority,
+    TAccountProgram
   >);
 }
 
@@ -324,6 +382,8 @@ export type ParsedFundPoolInstruction<
     vault: TAccountMetas[3];
     collateralMint: TAccountMetas[4];
     tokenProgram: TAccountMetas[5];
+    eventAuthority: TAccountMetas[6];
+    program: TAccountMetas[7];
   };
   data: FundPoolInstructionData;
 };
@@ -336,7 +396,7 @@ export function parseFundPoolInstruction<
     InstructionWithAccounts<TAccountMetas> &
     InstructionWithData<ReadonlyUint8Array>,
 ): ParsedFundPoolInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 6) {
+  if (instruction.accounts.length < 8) {
     // TODO: Coded error.
     throw new Error("Not enough accounts");
   }
@@ -355,6 +415,8 @@ export function parseFundPoolInstruction<
       vault: getNextAccount(),
       collateralMint: getNextAccount(),
       tokenProgram: getNextAccount(),
+      eventAuthority: getNextAccount(),
+      program: getNextAccount(),
     },
     data: getFundPoolInstructionDataDecoder().decode(instruction.data),
   };
