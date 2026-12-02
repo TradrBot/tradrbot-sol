@@ -13,6 +13,9 @@
     "check": "bun run lint && bun run test && bun run build"
   },
   "dependencies": {
+    "@privy-io/react-auth": "3.52.0",
+    "@solana-program/memo": "0.10.0",
+    "@solana-program/system": "0.10.0",
     "@solana-program/token": "0.9.0",
     "@solana/kit": "5.5.1",
     "@solana/sysvars": "5.5.1",

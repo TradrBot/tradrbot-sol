@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchProfile } from "@/lib/tradrbotApi";
 import { forgetWallet, restoreWallet } from "@/lib/wallets";
+import { logoutEmail, restoreEmailWallet, signedInWithEmail } from "@/lib/emailLogin";
 import { useMarketData } from "@/hooks/useMarketData";
 import { useBackendAccount } from "@/hooks/useBackendAccount";
 import { useLivePrices } from "@/hooks/useLivePrices";
@@ -120,13 +121,14 @@ export function TradingSessionProvider({ children }) {
   useEffect(() => {
     if (!configReady || restoring.current || backend.connected) return;
     restoring.current = true;
-    restoreWallet()
+    (signedInWithEmail() ? restoreEmailWallet() : restoreWallet())
       .then((wallet) => wallet && backend.account.connect(wallet))
       .catch(() => {});
   }, [configReady, backend.connected, backend.account]);
   // Connecting goes through the wallet picker (connectWallet, then account.connect).
   const disconnectWallet = () => {
     void forgetWallet();
+    void logoutEmail();
     backend.account.reset();
   };
   // Equity samples start once the account is loaded; no invented starting balance.

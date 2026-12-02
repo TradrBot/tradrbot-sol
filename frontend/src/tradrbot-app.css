@@ -2200,3 +2200,7 @@ html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-liq-pool .tb-liq-progres
 .tb-liq-tiers li.is-done { opacity: .5; text-decoration: line-through; }
 .tb-liq-tiers li.is-current { color: var(--theme-text); }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-liq-tiers .tb-pill { margin: 0; }
+
+/* Connect chooser: mailing-list opt-in under the two ways in. */
+.pm-wallet-news{display:flex;align-items:center;gap:8px;cursor:pointer}
+.pm-wallet-news input{width:14px;height:14px;margin:0;accent-color:#5b82c4;flex:none}

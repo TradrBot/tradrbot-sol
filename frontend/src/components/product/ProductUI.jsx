@@ -30,6 +30,7 @@ import {
   Sparkles,
   Volume2,
   ScrollText,
+  Mail,
 } from "lucide-react";
 import { useTradingSession } from "@/hooks/useTradingSession";
 import { TradrBotMark } from "@/components/brand/LandingPage";
@@ -40,6 +41,7 @@ import { ThemeToggle } from '@/components/dream/ThemeProvider';
 import SoundToggle from './SoundToggle';
 import { claimUsername, fetchPoints, fetchProfile, fetchProfileByUsername } from "@/lib/tradrbotApi";
 import { connectWallet, watchWallets } from "@/lib/wallets";
+import { loginWithEmail, PRIVY_APP_ID } from "@/lib/emailLogin";
 import { API_URL, CLUSTER, NETWORK_NAME, TESTNET, claimTestUsdg } from "@/lib/backend";
 import { TRUSTED } from "@/lib/tradrbotClient";
 import BotAvatar, { useBotImage } from "@/components/product/BotAvatar";
@@ -60,8 +62,10 @@ export function usernameError(error) {
 }
 export const useProductUI = () => useContext(ProductUIContext);
 export function ProductUIProvider({ children }) {
-  const [modal, setModal] = useState(null);
+  const [modal, showModal] = useState(null);
   const [notice, setNotice] = useState("");
+  // "Connect": with Privy, first a choice between email/Google and a wallet.
+  const setModal = (next) => showModal(next?.type === "wallet" && PRIVY_APP_ID && !next.direct ? { type: "connect" } : next);
   const { account } = useTradingSession();
   const [language, setLanguage] = useState("en");
   const features = useFeatures(); // launch switches: referrals, NFTs, agents
@@ -75,7 +79,7 @@ export function ProductUIProvider({ children }) {
       value={{ modal, setModal, notice, notify: setNotice, language, setLanguage }}
     >
       {children}
-      {modal && <Modal key={modal.type} value={modal} close={() => setModal(null)} />}
+      {modal && <Modal key={modal.type} value={modal} close={() => showModal(null)} />}
       <LiquidationNotices />
       <PointsBurst />
       <BonusWatcher />
@@ -549,6 +553,7 @@ function Modal({ value, close }) {
   const [wallets, setWallets] = useState([]);
   const [walletsScanned, setWalletsScanned] = useState(false);
   const [connecting, setConnecting] = useState(null);
+  const [news, setNews] = useState(true); // mailing list opt-in, sent with an email sign-up
   const [depositOpen, setDepositOpen] = useState(false);
   const [amount, setAmount] = useState("10");
   const withdraw = value.type === "funds"; // "funds" is the withdraw sheet; deposits go through "deposit-trade"
@@ -639,6 +644,21 @@ function Modal({ value, close }) {
     const scanned = setTimeout(() => setWalletsScanned(true), 250);
     return () => { clearTimeout(scanned); stop(); };
   }, [value.type]);
+  const connectEmail = async () => {
+    setError("");
+    setBusy(true);
+    setConnecting("email");
+    try {
+      await account.connect(await loginWithEmail({ marketing: news }));
+      notify("Signed in. Your TradrBot wallet is ready.");
+      close();
+    } catch (reason) {
+      if (reason?.code !== 4001) setError(reason?.message || "Could not sign in. Try again.");
+    } finally {
+      setBusy(false);
+      setConnecting(null);
+    }
+  };
   const connectTo = async (wallet) => {
     setError("");
     setBusy(true);
@@ -675,6 +695,7 @@ function Modal({ value, close }) {
     setBusy(false);
   }
   const title = {
+    connect: "Connect",
     wallet: "Connect a wallet",
     "deposit-trade": "Deposit",
     settings: "Menu",
@@ -730,7 +751,7 @@ function Modal({ value, close }) {
   return (
     <dialog
       ref={ref}
-      className={`pm-modal pm-modal-${value.type}${["wallet", "deposit-trade", "funds", "close"].includes(value.type) ? " pm-sheet" : ""}`}
+      className={`pm-modal pm-modal-${value.type}${value.type === "connect" ? " pm-modal-wallet" : ""}${["connect", "wallet", "deposit-trade", "funds", "close"].includes(value.type) ? " pm-sheet" : ""}`}
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -847,6 +868,28 @@ function Modal({ value, close }) {
                 <LogOut size={15} /> Disconnect wallet
               </button>
             )}
+          </div>
+        )}
+        {value.type === "connect" && (
+          <div className="pm-wallet-list">
+            <button type="button" onClick={connectEmail} disabled={busy} aria-busy={connecting === "email"}>
+              <span className="pm-wallet-fallback"><Mail size={16}/></span>
+              <strong>Email or Google</strong>
+              {connecting === "email"
+                ? <small><Loader2 size={13} className="pm-wallet-spin" /> Check your inbox</small>
+                : <ChevronRight size={16} className="pm-wallet-go" />}
+            </button>
+            <button type="button" onClick={() => setModal({ type: "wallet", direct: true })} disabled={busy}>
+              <span className="pm-wallet-fallback"><Wallet size={16}/></span>
+              <strong>Wallet</strong>
+              <ChevronRight size={16} className="pm-wallet-go" />
+            </button>
+            <label className="pm-wallet-note pm-wallet-news">
+              <input type="checkbox" checked={news} onChange={(e) => setNews(e.target.checked)} />
+              Email me TradrBot news. Unsubscribe anytime.
+            </label>
+            <p className="pm-wallet-note">With email you get your own wallet, created for you: no app to install, no SOL needed. Only you can move its funds.</p>
+            <p className="pm-wallet-note pm-wallet-terms">By continuing you agree to the <Link to="/terms" onClick={close}>Terms of Use</Link> and confirm you are not in the US, Canada, the UK or a sanctioned region.</p>
           </div>
         )}
         {value.type === "wallet" && (

@@ -12,7 +12,8 @@ const SIGN_MESSAGE = "solana:signMessage";
 const isSolanaWallet = (wallet) =>
   [CONNECT, SIGN_TRANSACTION, SIGN_MESSAGE].every((feature) => feature in wallet.features) && wallet.chains.some((chain) => chain.startsWith("solana:"));
 
-export const listWallets = () => getWallets().get().filter(isSolanaWallet);
+// Privy's email wallet signs in through "Email or Google", not from this list.
+export const listWallets = () => getWallets().get().filter((wallet) => isSolanaWallet(wallet) && !wallet.isPrivyWallet);
 
 /** Calls `onChange` with the Solana wallets now and whenever one registers or goes away. Returns a stop function. */
 export function watchWallets(onChange) {
@@ -41,7 +42,7 @@ function walletSigner(wallet, account) {
   });
 }
 
-function session(wallet, account) {
+export function session(wallet, account) {
   return {
     name: wallet.name,
     user: account.address,
