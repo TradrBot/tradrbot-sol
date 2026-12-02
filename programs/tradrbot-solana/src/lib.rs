@@ -397,7 +397,7 @@ pub mod tradrbot_solana {
         m.last_price = px.price;
         m.last_price_time = now;
 
-        emit!(PositionOpened { position_id: id, user: u.owner, market: m.id, is_long: p.is_long, margin: p.margin, leverage: p.leverage, entry_price: px.price, agent });
+        emit!(PositionOpened { position_id: id, position: pos.key(), user: u.owner, market: m.id, is_long: p.is_long, margin: p.margin, leverage: p.leverage, entry_price: px.price, liq_buffer_bps: pos.liq_buffer_bps, agent });
         Ok(())
     }
 

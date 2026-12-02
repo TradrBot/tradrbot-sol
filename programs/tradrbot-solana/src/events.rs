@@ -17,12 +17,14 @@ pub struct Withdrawn {
 #[event]
 pub struct PositionOpened {
     pub position_id: u64,
+    pub position: Pubkey, // the position's account (what closes and liquidations reference)
     pub user: Pubkey,
     pub market: u32,
     pub is_long: bool,
     pub margin: u64,
     pub leverage: u16,
     pub entry_price: u128,
+    pub liq_buffer_bps: u16, // snapshotted at open: the trigger never moves with later config changes
     pub agent: bool,
 }
 
