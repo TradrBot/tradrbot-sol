@@ -5,7 +5,8 @@
  *
  * Rules:
  * - A wallet belongs to one user. Wallets join a user only with proof: both wallets signing the same text
- *   (`linkMessage`), an admin import (Robinhood attributions), or Privy (same login, later).
+ *   (`linkMessage`), an admin import (Robinhood attributions), or a Privy identity token (same login: email/Google
+ *   and the wallets Privy verified).
  * - Attribution is first-touch and permanent: set once per user, never overwritten. Through the app only for a person
  *   with no trades on Solana and no linked EVM wallet (Robinhood users bring theirs through the import).
  * - Linking two wallets that already belong to different users merges them. The user with the earlier attribution
@@ -148,6 +149,36 @@ export function linkWallets(db: Db, a: WalletRef, b: WalletRef, p: Proof): Promi
     const id = await newUser(tx, first, p);
     await addWallet(tx, id, second, p);
     return id;
+  });
+}
+
+/**
+ * A Privy login: the Privy user, their verified email and every wallet in the token become one person (merging any
+ * users those wallets already had, same rules as `linkWallets`). Returns the user id.
+ */
+export function linkPrivy(db: Db, who: { privyId: string; email: string | null; wallets: WalletRef[] }): Promise<string> {
+  return inTx(db, async (tx) => {
+    const p: Proof = { proof: "privy", message: who.privyId };
+    const byPrivy = (await tx.query(`SELECT id FROM app_user WHERE privy_id = $1 FOR UPDATE`, [who.privyId])).rows[0]?.id as string | undefined;
+    const wallets = [...who.wallets].sort((x, y) => `${x.chain}:${x.address}`.localeCompare(`${y.chain}:${y.address}`));
+    let user = byPrivy;
+    for (const w of wallets) {
+      const u = await userOf(tx, w);
+      if (!user) user = u ?? (await newUser(tx, w, p));
+      else if (!u) await addWallet(tx, user, w, p);
+      else if (u !== user) user = await merge(tx, user, u);
+    }
+    if (!user) {
+      user = randomUUID();
+      await tx.query(`INSERT INTO app_user (id) VALUES ($1)`, [user]);
+      await log(tx, "user_created", user, { privy: who.privyId });
+    }
+    const before = (await tx.query(`SELECT privy_id, email FROM app_user WHERE id = $1`, [user])).rows[0];
+    if (before.privy_id !== who.privyId || (who.email && before.email !== who.email)) {
+      await tx.query(`UPDATE app_user SET privy_id = $2, email = COALESCE($3, email) WHERE id = $1`, [user, who.privyId, who.email]);
+      await log(tx, "privy_linked", user, { privy: who.privyId, email: who.email ? "set" : "none" });
+    }
+    return user;
   });
 }
 

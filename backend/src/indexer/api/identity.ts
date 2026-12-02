@@ -5,6 +5,9 @@
  *                                               of `callMessage`. First touch, once per person, before any trade.
  *   POST /api/identity/link                     { solana, evm, issuedAt, solanaSignature, evmSignature }: both wallets
  *                                               sign the same `linkMessage` (Solana signMessage, EVM personal_sign).
+ *   POST /api/identity/privy                    { identityToken, call? }: a Privy login. The token's verified email and
+ *                                               wallets become one person; `call` attributes it (no signature: the
+ *                                               token proves the wallets). 503 without PRIVY_APP_ID.
  *   GET  /api/identity/:chain/:address          { known, call, chains } — never another wallet's address
  * Admin (Authorization: Bearer <token from /api/admin/session>):
  *   GET  /api/admin/calls                       every call with people, wallets, Solana trades, volume and fees
@@ -13,10 +16,11 @@
  *   POST /api/admin/calls/import                { rows: [{ chain, address, call, at? }] } (≤ 1000): Robinhood attributions
  */
 import { cluster } from "../../shared/config.js";
+import { createPrivyVerifier } from "../../shared/privy.js";
 import { RateLimiter } from "../../shared/http.js";
 import { ipOf, type App, type AppContext } from "../app.js";
 import type { Db } from "../db.js";
-import { attribute, CALL_CODE_RE, callStats, callUsers, getCall, IdentityError, importAttributions, linkWallets, normalizeWallet, upsertCall, walletIdentity, type Chain } from "../identity.js";
+import { attribute, linkPrivy, CALL_CODE_RE, callStats, callUsers, getCall, IdentityError, importAttributions, linkWallets, normalizeWallet, upsertCall, walletIdentity, type Chain } from "../identity.js";
 import { callMessage, freshIssuedAt, linkMessage, verifyEvmMessage, verifyMessage } from "../messages.js";
 import type { AdminAuth } from "./admin.js";
 
@@ -24,10 +28,12 @@ const STATUS: Record<string, 400 | 401 | 403 | 404 | 409 | 410 | 429> = {
   INVALID_REQUEST: 400, INVALID_WALLET: 400, INVALID_SIGNATURE: 401, UNAUTHORIZED: 401, UNKNOWN_CALL: 404, CALL_INACTIVE: 410,
   CHALLENGE_EXPIRED: 410, ALREADY_ATTRIBUTED: 409, ALREADY_TRADING: 409, HAS_EVM_WALLET: 409, RATE_LIMITED: 429,
 };
+const UNAVAILABLE = 503;
 const fail = (c: AppContext, code: string, message: string) => c.json({ code, message }, STATUS[code] ?? 400);
 const body = async (c: AppContext) => ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
 
-export function identityRoutes(app: App, o: { db: Db; auth: AdminAuth }) {
+export function identityRoutes(app: App, o: { db: Db; auth: AdminAuth; privy?: ReturnType<typeof createPrivyVerifier> }) {
+  const privy = o.privy ?? (process.env.PRIVY_APP_ID ? createPrivyVerifier(process.env.PRIVY_APP_ID) : undefined);
   const ipLimit = new RateLimiter(10, 0.2);
   const readLimit = new RateLimiter(60, 2);
   const caught = (c: AppContext, e: unknown) => {
@@ -74,6 +80,41 @@ export function identityRoutes(app: App, o: { db: Db; auth: AdminAuth }) {
       const signature = JSON.stringify({ solana: b.solanaSignature, evm: b.evmSignature });
       await linkWallets(o.db, sol, evm, { proof: "signature", message, signature });
       return c.json(await walletIdentity(o.db, sol));
+    } catch (e) {
+      return caught(c, e);
+    }
+  });
+
+  app.post("/api/identity/privy", async (c) => {
+    if (!ipLimit.allow(ipOf(c))) return fail(c, "RATE_LIMITED", "Too many attempts. Please wait a minute.");
+    if (!privy) return c.json({ code: "UNAVAILABLE", message: "Email sign-in is not set up." }, UNAVAILABLE);
+    const b = await body(c);
+    let who;
+    try {
+      who = await privy(b.identityToken);
+    } catch {
+      return fail(c, "INVALID_SIGNATURE", "Your sign-in expired. Please sign in again.");
+    }
+    try {
+      const wallets = who.wallets.flatMap((w) => {
+        try {
+          return [normalizeWallet(w.chain, w.address)];
+        } catch {
+          return [];
+        }
+      });
+      await linkPrivy(o.db, { privyId: who.privyId, email: who.email, wallets });
+      const solana = wallets.find((w) => w.chain === "solana");
+      const code = String(b.call ?? "").trim().toLowerCase();
+      let callResult: string | null = null;
+      if (solana && CALL_CODE_RE.test(code)) {
+        // Best effort: an account that already has a call, already traded or came from Robinhood keeps what it has.
+        callResult = await attribute(o.db, solana, code, { proof: "privy", message: who.privyId }).then(
+          () => "attributed",
+          (e) => (e instanceof IdentityError ? e.code : Promise.reject(e)),
+        );
+      }
+      return c.json({ ...(solana ? await walletIdentity(o.db, solana) : { known: true, call: null, chains: [] }), callResult });
     } catch (e) {
       return caught(c, e);
     }

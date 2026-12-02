@@ -53,6 +53,9 @@ importers:
       hono:
         specifier: ^4.13.0
         version: 4.13.23
+      jose:
+        specifier: 6.1.0
+        version: 6.1.0
       pg:
         specifier: ^8.23.0
         version: 8.23.1
@@ -1407,6 +1410,9 @@ packages:
 
   jito-ts@3.0.1:
     resolution: {integrity: sha512-TSofF7KqcwyaWGjPaSYC8RDoNBY1TPRNBHdrw24bdIi7mQ5bFEDdYK3D//llw/ml8YDvcZlgd644WxhjLTS9yg==}
+
+  jose@6.1.0:
+    resolution: {integrity: sha512-TTQJyoEoKcC1lscpVDCSsVgYzUDg/0Bt3WE//WiTPK6uOCQC2KZS4MpugbMWt/zyjkopgZoXhZuCi00gLudfUA==}
 
   js-tokens@9.0.1:
     resolution: {integrity: sha512-mxa9E9ITFOt0ban3j6L5MpjwegGz6lBQmM1IJkWeBZGcMxto50+eWdjC/52xDbS2vy0k7vIMK0Fe2wfL9OQSpQ==}
@@ -3102,6 +3108,8 @@ snapshots:
       - encoding
       - typescript
       - utf-8-validate
+
+  jose@6.1.0: {}
 
   js-tokens@9.0.1: {}
 

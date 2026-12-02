@@ -31,6 +31,7 @@
     "@solana/web3.js": "^1.98.0",
     "@tradrbot/solana-client": "link:../clients/js",
     "hono": "^4.13.0",
+    "jose": "6.1.0",
     "pg": "^8.23.0",
     "sharp": "^0.35.0",
     "viem": "2.57.7",

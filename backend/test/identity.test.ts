@@ -119,4 +119,41 @@ describe.skipIf(!url)("identity (Postgres)", async () => {
     expect(r.filter((x) => x.status === "fulfilled").length).toBe(1);
     expect(r.find((x) => x.status === "rejected")).toMatchObject({ reason: { code: "ALREADY_ATTRIBUTED" } });
   });
+
+  it("a Privy login joins its email and wallets to the person they already were", async () => {
+    const phantom = await sol();
+    const embedded = await sol();
+    await id.attribute(db, phantom, "alpha", sig);
+    const user = await id.linkPrivy(db, { privyId: "did:privy:p1", email: "a@b.co", wallets: [phantom, embedded] });
+    expect([await userOf(phantom), await userOf(embedded)]).toEqual([user, user]);
+    expect(await codeOf(embedded)).toBe("alpha");
+    expect((await db.query(`SELECT privy_id, email FROM app_user WHERE id = $1`, [user])).rows[0]).toEqual({ privy_id: "did:privy:p1", email: "a@b.co" });
+    // Next login: same user, and a wallet added later in Privy joins too.
+    const later = evm();
+    expect(await id.linkPrivy(db, { privyId: "did:privy:p1", email: "a@b.co", wallets: [embedded, later] })).toBe(user);
+    expect(await userOf(later)).toBe(user);
+    expect((await db.query(`SELECT count(*)::int AS n FROM app_user`)).rows[0].n).toBe(1);
+  });
+
+  it("POST /api/identity/privy: verified token in, person and call out", async () => {
+    const { Hono } = await import("hono");
+    const { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } = await import("jose");
+    const { identityRoutes } = await import("../src/indexer/api/identity.js");
+    const { createAdminAuth } = await import("../src/indexer/api/admin.js");
+    const { createPrivyVerifier } = await import("../src/shared/privy.js");
+    const { publicKey, privateKey } = await generateKeyPair("ES256");
+    const jwk = { ...(await exportJWK(publicKey)), kid: "k", alg: "ES256" };
+    const app = new Hono();
+    identityRoutes(app as never, { db, auth: createAdminAuth(), privy: createPrivyVerifier("app", createLocalJWKSet({ keys: [jwk] })) });
+    const s = await sol();
+    const token = await new SignJWT({ linked_accounts: JSON.stringify([{ type: "email", address: "x@y.io" }, { type: "wallet", address: s.address, chain_type: "solana" }]) })
+      .setProtectedHeader({ alg: "ES256", kid: "k" }).setSubject("did:privy:route1").setIssuer("privy.io").setAudience("app").setExpirationTime("1h").sign(privateKey);
+    const post = (b: unknown) => app.request("/api/identity/privy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }, { incoming: { headers: {}, socket: { remoteAddress: "10.0.0.1" } } });
+    const ok = await post({ identityToken: token, call: "beta" });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ known: true, call: { code: "beta" }, callResult: "attributed" });
+    const again = await post({ identityToken: token, call: "alpha" });
+    expect(await again.json()).toMatchObject({ call: { code: "beta" }, callResult: "ALREADY_ATTRIBUTED" });
+    expect((await post({ identityToken: token + "x" })).status).toBe(401);
+  });
 });
