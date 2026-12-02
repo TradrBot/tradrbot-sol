@@ -2,7 +2,6 @@
  * What wallets sign off-chain (Solana `signMessage`: ed25519 over the UTF-8 text, base58 signature). Each text must match
  * the app's (`frontend/src/lib/*.js`) byte for byte; the last line binds it to the cluster.
  */
-import { verifyMessage as verifyEvmSignature, isAddress as isEvmAddress, type Hex } from "viem";
 import { getBase58Encoder, getPublicKeyFromAddress, getUtf8Encoder, isAddress, verifySignature, type SignatureBytes } from "@solana/kit";
 
 const iso = (unix: number) => new Date(unix * 1000).toISOString();
@@ -29,10 +28,6 @@ export const controlMessage = (wallet: string, key: string, action: string, issu
 export const callMessage = (wallet: string, code: string, issuedAt: number, cluster: string) =>
   ["TradrBot call", `I came from: ${code}`, `Wallet: ${wallet}`, `Issued: ${iso(issuedAt)}`, `Cluster: ${cluster}`].join("\n");
 
-/** Both wallets sign this same text (Solana `signMessage`, EVM `personal_sign`): they belong to one person. */
-export const linkMessage = (solana: string, evm: string, issuedAt: number, cluster: string) =>
-  ["TradrBot link wallets", "These two wallets belong to the same person.", `Solana: ${solana}`, `EVM: ${evm}`, `Issued: ${iso(issuedAt)}`, `Cluster: ${cluster}`].join("\n");
-
 export const adminMessage = (wallet: string, issuedAt: number, cluster: string) =>
   ["TradrBot admin", `Wallet: ${wallet}`, `Issued: ${iso(issuedAt)}`, `Cluster: ${cluster}`].join("\n");
 
@@ -48,12 +43,3 @@ export async function verifyMessage(signer: string, message: string, signature: 
   }
 }
 
-/** Did EVM wallet `signer` `personal_sign` `message`? EOAs only (Privy embedded and browser wallets); no RPC. */
-export async function verifyEvmMessage(signer: string, message: string, signature: unknown): Promise<boolean> {
-  if (!isEvmAddress(signer, { strict: false }) || typeof signature !== "string" || !/^0x[0-9a-fA-F]{130}$/.test(signature)) return false;
-  try {
-    return await verifyEvmSignature({ address: signer as Hex, message, signature: signature as Hex });
-  } catch {
-    return false;
-  }
-}

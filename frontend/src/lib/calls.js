@@ -7,7 +7,7 @@ import { API_URL, CLUSTER, requestJson } from "./backend.js";
 const KEY = "tb-call";
 const CODE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
 // Answers that settle the matter: keep the code only when trying again could still work.
-const FINAL = new Set(["ALREADY_ATTRIBUTED", "ALREADY_TRADING", "HAS_EVM_WALLET", "UNKNOWN_CALL", "CALL_INACTIVE", "attributed"]);
+const FINAL = new Set(["ALREADY_ATTRIBUTED", "ALREADY_TRADING", "OTHER_APP", "UNKNOWN_CALL", "CALL_INACTIVE", "attributed"]);
 
 /** Keeps ?call=… from the URL (first one wins) and removes it from the address bar. */
 export function captureCall() {

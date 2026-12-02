@@ -134,31 +134,22 @@ CREATE TABLE IF NOT EXISTS agent_decision (
 CREATE INDEX IF NOT EXISTS agent_decision_key ON agent_decision (key, at DESC);
 CREATE TABLE IF NOT EXISTS feature (name TEXT PRIMARY KEY, "on" BOOLEAN NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS trade_credit (wallet TEXT PRIMARY KEY, free_trades INT NOT NULL DEFAULT 0, credits INT NOT NULL DEFAULT 0);
--- Identity (identity.ts): one person across chains and logins, and which call brought them. Never re-indexed.
-CREATE TABLE IF NOT EXISTS app_user (id UUID PRIMARY KEY, privy_id TEXT UNIQUE, email TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
-CREATE TABLE IF NOT EXISTS user_wallet (
-  chain TEXT NOT NULL CHECK (chain IN ('solana', 'evm')), address TEXT NOT NULL, user_id UUID NOT NULL REFERENCES app_user (id),
-  proof TEXT NOT NULL CHECK (proof IN ('signature', 'import', 'privy')), message TEXT, signature TEXT,
-  linked_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (chain, address)
-);
-CREATE INDEX IF NOT EXISTS user_wallet_user ON user_wallet (user_id);
-CREATE TABLE IF NOT EXISTS call_partner (
-  code TEXT PRIMARY KEY, name TEXT NOT NULL, share_bps INT NOT NULL CHECK (share_bps BETWEEN 0 AND 10000),
-  payout_chain TEXT CHECK (payout_chain IN ('solana', 'evm')), payout_address TEXT, active BOOLEAN NOT NULL DEFAULT true,
-  notes TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE TABLE IF NOT EXISTS attribution (
-  user_id UUID PRIMARY KEY REFERENCES app_user (id), call_code TEXT NOT NULL REFERENCES call_partner (code),
-  source TEXT NOT NULL CHECK (source IN ('signup', 'import')), chain TEXT NOT NULL, wallet TEXT NOT NULL, message TEXT, signature TEXT,
-  at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS attribution_call ON attribution (call_code);
-CREATE TABLE IF NOT EXISTS identity_log (id BIGSERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now(), kind TEXT NOT NULL, user_id UUID, details JSONB NOT NULL DEFAULT '{}');
-CREATE INDEX IF NOT EXISTS identity_log_user ON identity_log (user_id, at);
 CREATE TABLE IF NOT EXISTS agent_payment (
   tx TEXT PRIMARY KEY, wallet TEXT NOT NULL, key TEXT NOT NULL, amount DOUBLE PRECISION NOT NULL, credits INT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 `;
+
+/**
+ * The identity database (identity.ts): ONE Postgres shared by every TradrBot app (Robinhood mainnet + testnet and
+ * Solana), schema `identity`. IDENTITY_DATABASE_URL points at it; unset, this indexer's own database.
+ */
+export async function openIdentityDb() {
+  const { migrateIdentity, pgIdentityDb } = await import("./identity.js");
+  const pool = new pg.Pool({ connectionString: env("IDENTITY_DATABASE_URL", env("DATABASE_URL")), max: 5 });
+  pool.on("error", (e) => console.error(`[identity db] ${e.message}`));
+  await migrateIdentity(pool);
+  return Object.assign(pgIdentityDb(pool as never), { end: () => pool.end() });
+}
 
 /** NUMERIC/BIGINT columns come back as strings. */
 export const big = (v: string | number | null | undefined) => (v === null || v === undefined ? 0n : BigInt(v));

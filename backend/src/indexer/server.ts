@@ -31,7 +31,7 @@ import { hasSecret } from "./runner/crypto.js";
 import { startRunner } from "./runner/loop.js";
 import { createTrader } from "./runner/trade.js";
 import { createStore } from "./store.js";
-import { migrate, openDb } from "./db.js";
+import { migrate, openDb, openIdentityDb } from "./db.js";
 import { startIngest } from "./ingest.js";
 import { createSeason } from "./season.js";
 
@@ -97,7 +97,7 @@ export async function startIndexer() {
   feedRoutes(app, { db, chain });
   const auth = createAdminAuth();
   adminRoutes(app, { db, store, features, chain, auth });
-  identityRoutes(app, { db, auth });
+  identityRoutes(app, { db, identity: await openIdentityDb(), auth });
   agentRoutes(app, { db, rpc: conn.rpc, store, season, features, registrar });
 
   // Hosted agents: TradrBot runs the model (OpenRouter) and trades with a session key it keeps encrypted, through the
