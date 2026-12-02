@@ -3,6 +3,7 @@
 // Phantom: the relayer pays the fees, the wallet only signs. Loaded on the first "Email or Google". Off without
 // VITE_PRIVY_APP_ID.
 import { RPC_URL } from "./backend.js";
+import { sendPrivyIdentity } from "./calls.js";
 import { session, WALLET_CHAIN } from "./wallets.js";
 
 export const PRIVY_APP_ID = import.meta.env?.VITE_PRIVY_APP_ID ?? "";
@@ -97,17 +98,21 @@ function mount() {
 export async function loginWithEmail({ marketing }) {
   const s = await (await (await mount()).get()).login();
   try { localStorage.setItem(KIND_KEY, "email"); } catch { /* optional */ }
-  void saveSignup(s.user, marketing);
+  void afterLogin(s.user, marketing);
   return s;
 }
 
-/** The mailing list: the email comes from Privy's signed identity token, never from us. Best effort. */
-async function saveSignup(wallet, marketing) {
-  if (!SIGNUP_URL) return;
+/**
+ * Privy's signed identity token, sent to our indexer (one person: email + wallets, and the pending call link) and to
+ * the mailing list. The email comes from that token, never from us. Best effort.
+ */
+async function afterLogin(wallet, marketing) {
   try {
     const { getIdentityToken } = await import("@privy-io/react-auth");
     const identityToken = await getIdentityToken();
     if (!identityToken) return;
+    await sendPrivyIdentity(identityToken);
+    if (!SIGNUP_URL) return;
     await fetch(SIGNUP_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },

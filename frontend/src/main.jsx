@@ -19,9 +19,12 @@ import HelpPage from "./routes/help";
 import TermsPage from "./routes/terms";
 import PointsPage from "./routes/points";
 import { captureReferral } from "./lib/referrals";
+import { captureCall } from "./lib/calls";
 
-// An invite link (?ref=…) is kept until the invited wallet connects and accepts it.
+// An invite link (?ref=…) is kept until the invited wallet connects and accepts it; a call link (?call=…) until the
+// person signs in.
 captureReferral();
+captureCall();
 import AgentsPage from "./routes/agents";
 import AdminPage from "./routes/admin";
 import { ProductUIProvider, Shell, Panel } from "./components/product/ProductUI";

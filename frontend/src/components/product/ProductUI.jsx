@@ -42,6 +42,7 @@ import SoundToggle from './SoundToggle';
 import { claimUsername, fetchPoints, fetchProfile, fetchProfileByUsername } from "@/lib/tradrbotApi";
 import { connectWallet, watchWallets } from "@/lib/wallets";
 import { loginWithEmail, PRIVY_APP_ID } from "@/lib/emailLogin";
+import { acceptCall, pendingCall } from "@/lib/calls";
 import { API_URL, CLUSTER, NETWORK_NAME, TESTNET, claimTestUsdg } from "@/lib/backend";
 import { TRUSTED } from "@/lib/tradrbotClient";
 import BotAvatar, { useBotImage } from "@/components/product/BotAvatar";
@@ -664,9 +665,12 @@ function Modal({ value, close }) {
     setBusy(true);
     setConnecting(wallet.name);
     try {
-      await account.connect(await connectWallet(wallet));
+      const connected = await connectWallet(wallet);
+      await account.connect(connected);
       notify(`Wallet connected to ${NETWORK_NAME}.`);
       close();
+      // Came through a call's link: one free signature records it (declined: asked again next time).
+      if (pendingCall() && (await acceptCall(connected)) === "attributed") notify("Thanks! Your link is saved.");
     } catch (reason) {
       setError(reason?.code === 4001 || /reject/i.test(reason?.message ?? "") ? "Connection cancelled in your wallet." : reason?.message || "The wallet could not connect.");
     } finally {

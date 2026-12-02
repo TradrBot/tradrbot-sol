@@ -1,7 +1,7 @@
 import { generateKeyPairSigner, getBase58Decoder, getUtf8Encoder, signBytes, type KeyPairSigner } from "@solana/kit";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { adminMessage, agentMessage, controlMessage, freshIssuedAt, profileMessage, referralMessage, verifyMessage } from "../src/indexer/messages.js";
+import { adminMessage, agentMessage, callMessage, controlMessage, freshIssuedAt, profileMessage, referralMessage, verifyMessage } from "../src/indexer/messages.js";
 import { checkUsername } from "../src/indexer/api/profiles.js";
 
 let wallet: KeyPairSigner;
@@ -15,6 +15,7 @@ beforeAll(async () => {
 describe("signed messages", () => {
   it("match the app's text byte for byte", () => {
     // frontend/src/lib/{referrals,agents,admin}.js and tradrbotApi.js (profileMessage)
+    expect(callMessage("W", "alpha", 0, "devnet")).toBe("TradrBot call\nI came from: alpha\nWallet: W\nIssued: 1970-01-01T00:00:00.000Z\nCluster: devnet"); // frontend/src/lib/calls.js
     expect(referralMessage("W", "R", 0, "devnet")).toBe("TradrBot referral\nI was invited by R\nWallet: W\nIssued: 1970-01-01T00:00:00.000Z\nCluster: devnet");
     expect(agentMessage("W", "K", "claude", "Bob", 0, "devnet")).toBe("TradrBot agent\nWallet: W\nAgent key: K\nModel: claude\nName: Bob\nIssued: 1970-01-01T00:00:00.000Z\nCluster: devnet");
     expect(controlMessage("W", "K", "pause", 0, "devnet")).toBe("TradrBot agent control\nWallet: W\nAgent key: K\nAction: pause\nIssued: 1970-01-01T00:00:00.000Z\nCluster: devnet");
