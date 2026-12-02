@@ -1,6 +1,6 @@
 /**
  * TradrBot Points, season 1.
- * - GET  /api/points/window?from&to     round points per wallet in [from, to) (volume points only): the
+ * - GET  /api/points/window?from&to     round points per wallet in [from, to) (volume + liquidation): the
  *                                       distributor's input for a round
  * - GET  /api/points/liquidation-pool   the liquidation pool: liquidated margin (USD), tier in force, points so far
  * - GET  /api/points/:user              season total and rank, this round (window, pool, estimate), referrals,

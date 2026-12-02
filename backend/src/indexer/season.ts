@@ -1,8 +1,8 @@
 /**
  * Season points per wallet: volume points + liquidation-pool bonus (stored per position at close), onboarding and
  * first-agent-trade bonuses (dated on the trader row) and referral points (derived from the referees' closes).
- * The weekly USDG round counts volume points only (`roundPoints`): no onboarding, agent, referral or liquidation-pool
- * bonus, so the fee share follows trading. Totals and rounds are cached a few seconds.
+ * The weekly USDG round counts volume points + liquidation-pool bonus (`roundPoints`): both cost real money (fees,
+ * lost margin). Onboarding, agent and referral bonuses stay out, so fresh wallets can't farm the round. Totals and rounds are cached a few seconds.
  */
 import { big, type Db } from "./db.js";
 import { FIRST_AGENT_TRADE_POINTS, ONBOARDING_POINTS, referralPoints, type Close } from "./points.js";
@@ -42,13 +42,13 @@ export function createSeason(db: Db, cacheMs = 15_000) {
   }
 
   const rounds = new Map<string, { at: number; v: Promise<Map<string, bigint>> }>();
-  /** Volume points per wallet from closes in [from, to): a rewards round's shares. */
+  /** Volume + liquidation-pool points per wallet from closes in [from, to): a rewards round's shares. */
   function roundPoints(from: bigint, to: bigint) {
     const key = `${from}:${to}`;
     const hit = rounds.get(key);
     if (hit && Date.now() - hit.at < cacheMs) return hit.v;
     const v = db
-      .query(`SELECT "user", SUM(points) AS points FROM position WHERE status <> 'open' AND closed_at >= $1 AND closed_at < $2 AND points > 0 GROUP BY "user"`, [from.toString(), to.toString()])
+      .query(`SELECT "user", SUM(points + bonus_points) AS points FROM position WHERE status <> 'open' AND closed_at >= $1 AND closed_at < $2 AND points + bonus_points > 0 GROUP BY "user"`, [from.toString(), to.toString()])
       .then(({ rows }) => new Map((rows as { user: string; points: string }[]).map((r) => [r.user, big(r.points)])));
     if (rounds.size > 100) rounds.clear();
     rounds.set(key, { at: Date.now(), v });

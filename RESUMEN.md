@@ -18,7 +18,7 @@ Todo vive en `~/dev/tradrbot-solana` (git local, identidad TradrBot, sin remoto)
 - **Sin token ni tokenomics** (es TGE).
 - **Precios solo hacia adelante:** cada mercado no acepta un precio más viejo que el último que usó.
 - **Pool de puntos por liquidación:** 500 / 250 / 100 puntos por dólar de margen liquidado hasta $1M, sin topes.
-- **Reparto semanal de USDG:** cuenta **solo puntos por volumen**. Quedan afuera los bonus de liquidación, onboarding, agentes y referidos, para que nadie farmee el reparto con wallets nuevas. **Se puede cambiar.**
+- **Reparto semanal de USDG:** cuenta **puntos por volumen + puntos por liquidación** (los dos cuestan plata real). Quedan afuera onboarding, agentes y referidos, para que nadie farmee el reparto con wallets nuevas.
 - **Sin "quizás migramos a Solana" en público.**
 
 ## Seguridad: 2 auditorías independientes + mi revisión
