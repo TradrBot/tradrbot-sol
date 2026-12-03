@@ -392,3 +392,15 @@ export async function personWallets(db: Query, w: WalletRef): Promise<WalletRef[
   );
   return rows.length ? (rows as WalletRef[]) : [w];
 }
+
+/** Calls whose payout wallet is one of these wallets (a KOL sees the calls that pay them). */
+export async function callsPaying(db: Query, wallets: WalletRef[]): Promise<CallPartner[]> {
+  const addresses = wallets.map((w) => w.address);
+  if (!addresses.length) return [];
+  const { rows } = await db.query(`SELECT * FROM identity.call WHERE payout_address = ANY($1) ORDER BY created_at`, [addresses]);
+  return rows.map((r) => ({ code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes }));
+}
+
+/** A wallet proves it is asking for its own data (its linked wallets, its caller dashboard). */
+export const addEmailMessage = (w: WalletRef, issuedAt: number) =>
+  ["TradrBot: add my email to this wallet", `${w.chain === "evm" ? "EVM" : "Solana"}: ${w.address}`, `Issued: ${new Date(issuedAt * 1000).toISOString()}`].join("\n");
