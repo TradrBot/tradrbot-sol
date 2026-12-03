@@ -145,6 +145,14 @@ export async function verifyEvmMessage(address: string, message: string, signatu
 export const linkMessage = (solana: string, evm: string, issuedAt: number) =>
   ["TradrBot link wallets", "These two wallets belong to the same person.", `Solana: ${solana}`, `EVM: ${evm}`, `Issued: ${new Date(issuedAt * 1000).toISOString()}`].join("\n");
 
+/** Any number of wallets (two or more, any chains) all sign this same text: they belong to one person. */
+export const linkWalletsMessage = (wallets: WalletRef[], issuedAt: number) =>
+  ["TradrBot link wallets", "These wallets belong to the same person.", ...sortWallets(wallets).map((w) => `${w.chain === "evm" ? "EVM" : "Solana"}: ${w.address}`), `Issued: ${new Date(issuedAt * 1000).toISOString()}`].join("\n");
+
+/** A wallet asks to see the other wallets of its person (only its owner may: they are not public). */
+export const myWalletsMessage = (w: WalletRef, issuedAt: number) =>
+  ["TradrBot: show my linked wallets", `${w.chain === "evm" ? "EVM" : "Solana"}: ${w.address}`, `Issued: ${new Date(issuedAt * 1000).toISOString()}`].join("\n");
+
 // ---------------------------------------------------------------- writes
 
 /** One transaction; retried once when a concurrent request created the same wallet or person first (unique key). */
@@ -230,6 +238,11 @@ async function join(tx: Query, wallets: WalletRef[], p: Proof, privyId?: string)
 /** Both wallets signed `linkMessage`: one person. Returns the person id. */
 export function linkWallets(db: IdentityDb, a: WalletRef, b: WalletRef, p: Proof): Promise<string> {
   return inTx(db, (tx) => join(tx, [a, b], p));
+}
+
+/** Several wallets that all signed `linkWalletsMessage`: one person. */
+export function linkMany(db: IdentityDb, wallets: WalletRef[], p: Proof): Promise<string> {
+  return inTx(db, (tx) => join(tx, wallets, p));
 }
 
 /** A Privy login: the Privy user, the verified email and every wallet in the token become one person. */
@@ -368,4 +381,14 @@ export async function walletIdentity(db: Query, w: WalletRef) {
     [w.chain, w.address],
   )).rows[0];
   return { known: !!r, call: r?.code ? { code: r.code as string, name: r.name as string } : null, chains: (r?.chains as Chain[] | null) ?? [w.chain] };
+}
+
+/** Every wallet of the person that owns `w` (for its owner only: callers check who is asking). */
+export async function personWallets(db: Query, w: WalletRef): Promise<WalletRef[]> {
+  const { rows } = await db.query(
+    `SELECT w2.chain, w2.address FROM identity.wallet w JOIN identity.wallet w2 ON w2.person_id = w.person_id
+     WHERE w.chain = $1 AND w.address = $2 ORDER BY w2.linked_at`,
+    [w.chain, w.address],
+  );
+  return rows.length ? (rows as WalletRef[]) : [w];
 }
