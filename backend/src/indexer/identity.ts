@@ -24,7 +24,20 @@ import { getAddress, isAddress as isEvmAddress, verifyMessage as verifyEvmSignat
 export type Chain = "solana" | "evm";
 export type WalletRef = { chain: Chain; address: string };
 export type Proof = { proof: "signature" | "import" | "privy"; message?: string; signature?: string };
-export type CallPartner = { code: string; name: string; shareBps: number; payoutChain: Chain | null; payoutAddress: string | null; active: boolean; notes: string };
+export type Tier = "founding" | "caller" | "partner";
+export type CallPartner = { code: string; name: string; shareBps: number; payoutChain: Chain | null; payoutAddress: string | null; active: boolean; notes: string; tier?: Tier };
+
+/**
+ * What each tier of caller earns from the people they bring (Season 1), in bps:
+ * trading = share of the team's half of trading fees; activation = share of the $1 activation;
+ * pack(usd) = share of an AI-agent trade pack's price (bigger packs pay a bigger share). Agent trading fees: nothing.
+ */
+export const TIERS: Record<Tier, { trading: number; activation: number; pack: (usd: number) => number }> = {
+  founding: { trading: 5_000, activation: 5_000, pack: (usd) => (usd >= 50 ? 1_000 : usd >= 10 ? 750 : 500) },
+  caller: { trading: 2_500, activation: 2_500, pack: (usd) => (usd >= 50 ? 500 : usd >= 10 ? 400 : 250) },
+  partner: { trading: 1_500, activation: 1_500, pack: (usd) => (usd >= 50 ? 300 : usd >= 10 ? 250 : 150) },
+};
+export const isTier = (t: unknown): t is Tier => t === "founding" || t === "caller" || t === "partner";
 
 type Rows = { rows: Record<string, any>[] };
 export type Query = { query: (text: string, params?: unknown[]) => Promise<Rows> };
@@ -47,6 +60,7 @@ CREATE TABLE IF NOT EXISTS identity.call (
   payout_chain TEXT CHECK (payout_chain IN ('solana', 'evm')), payout_address TEXT, active BOOLEAN NOT NULL DEFAULT true,
   notes TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE identity.call ADD COLUMN IF NOT EXISTS tier TEXT NOT NULL DEFAULT 'caller';
 CREATE TABLE IF NOT EXISTS identity.attribution (
   person_id UUID PRIMARY KEY REFERENCES identity.person (id), call_code TEXT NOT NULL REFERENCES identity.call (code),
   source TEXT NOT NULL CHECK (source IN ('signup', 'import')), app TEXT NOT NULL, chain TEXT NOT NULL, wallet TEXT NOT NULL,
@@ -312,9 +326,9 @@ export async function importAttributions(db: IdentityDb, rows: { wallet: WalletR
 export async function upsertCall(db: IdentityDb, c: CallPartner, admin: string) {
   await inTx(db, async (tx) => {
     await tx.query(
-      `INSERT INTO identity.call (code, name, share_bps, payout_chain, payout_address, active, notes) VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (code) DO UPDATE SET name = $2, share_bps = $3, payout_chain = $4, payout_address = $5, active = $6, notes = $7, updated_at = now()`,
-      [c.code, c.name, c.shareBps, c.payoutChain, c.payoutAddress, c.active, c.notes],
+      `INSERT INTO identity.call (code, name, share_bps, payout_chain, payout_address, active, notes, tier) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (code) DO UPDATE SET name = $2, share_bps = $3, payout_chain = $4, payout_address = $5, active = $6, notes = $7, tier = $8, updated_at = now()`,
+      [c.code, c.name, c.shareBps, c.payoutChain, c.payoutAddress, c.active, c.notes, c.tier ?? "caller"],
     );
     await log(tx, "call_saved", null, { ...c, admin });
   });
@@ -324,7 +338,7 @@ export async function upsertCall(db: IdentityDb, c: CallPartner, admin: string) 
 
 export async function getCall(db: Query, code: string): Promise<CallPartner | undefined> {
   const r = (await db.query(`SELECT * FROM identity.call WHERE code = $1`, [code])).rows[0];
-  return r && { code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes };
+  return r && { code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes, tier: r.tier };
 }
 
 export type Activity = { trades: number; volume: bigint; fees: bigint };
@@ -335,7 +349,7 @@ export type Activity = { trades: number; volume: bigint; fees: bigint };
  */
 export async function callStats(db: Query, o: { chain: Chain; activity: (wallets: string[]) => Promise<Activity> }) {
   const { rows } = await db.query(`
-    SELECT c.code, c.name, c.share_bps, c.payout_chain, c.payout_address, c.active,
+    SELECT c.code, c.name, c.share_bps, c.payout_chain, c.payout_address, c.active, c.tier,
       COUNT(DISTINCT a.person_id) AS people, COUNT(DISTINCT a.person_id) FILTER (WHERE a.source = 'import') AS imported,
       COUNT(DISTINCT w.address) FILTER (WHERE w.chain = 'solana') AS solana_wallets,
       COUNT(DISTINCT w.address) FILTER (WHERE w.chain = 'evm') AS evm_wallets,
@@ -343,13 +357,14 @@ export async function callStats(db: Query, o: { chain: Chain; activity: (wallets
     FROM identity.call c
     LEFT JOIN identity.attribution a ON a.call_code = c.code
     LEFT JOIN identity.wallet w ON w.person_id = a.person_id
-    GROUP BY c.code ORDER BY c.created_at`, [o.chain]);
+    GROUP BY c.code, c.tier ORDER BY c.created_at`, [o.chain]);
   return Promise.all(rows.map(async (r) => {
     const act = (r.chain_wallets as string[]).length ? await o.activity(r.chain_wallets) : { trades: 0, volume: 0n, fees: 0n };
     return {
       code: r.code as string,
       name: r.name as string,
       shareBps: r.share_bps as number,
+      tier: r.tier as Tier,
       payout: r.payout_address ? { chain: r.payout_chain as Chain, address: r.payout_address as string } : null,
       active: r.active as boolean,
       people: Number(r.people),
@@ -398,7 +413,7 @@ export async function callsPaying(db: Query, wallets: WalletRef[]): Promise<Call
   const addresses = wallets.map((w) => w.address);
   if (!addresses.length) return [];
   const { rows } = await db.query(`SELECT * FROM identity.call WHERE payout_address = ANY($1) ORDER BY created_at`, [addresses]);
-  return rows.map((r) => ({ code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes }));
+  return rows.map((r) => ({ code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes, tier: r.tier }));
 }
 
 /** A wallet proves it is asking for its own data (its linked wallets, its caller dashboard). */
