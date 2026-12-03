@@ -9,7 +9,10 @@ import type { PriceSourceId, SourceQuote } from "./sources.js";
  * - A venue more than `maxOutlierBps` away from the median of the live venues is left out (a glitch or a broken feed).
  * - With fewer than `minSources` venues left, there is no price: the contract then rejects trades as stale instead of
  *   trusting one or two venues. Failing closed is the honest default with leverage.
- * - Confidence is half the spread of the venues used, at least 1 bp.
+ * - Confidence is how much the venues used disagree: 1.4826 × the median absolute deviation from the price (the
+ *   robust equivalent of one standard deviation), at least 1 bp. Half the full spread let one venue set it alone
+ *   (Hyperliquid quotes a perp, often 15-20 bps off spot on a fast day) and pushed it past the Exchange's 20 bps
+ *   limit, which stops trades and liquidations.
  */
 export type FairConfig = { maxAgeMs: number; maxOutlierBps: number; minSources: number };
 
@@ -54,8 +57,8 @@ export function fairPrice(
   const used = rows.filter((r) => r.used).map((r) => r.usd!);
   if (used.length < cfg.minSources) return null;
   const usd = median(used);
-  const halfSpreadBps = ((Math.max(...used) - Math.min(...used)) / 2 / usd) * 10_000;
-  return { usd, confBps: Math.max(1, halfSpreadBps), used: used.length, sources: rows };
+  const mad = median(used.map((p) => Math.abs(p - usd)));
+  return { usd, confBps: Math.max(1, ((1.4826 * mad) / usd) * 10_000), used: used.length, sources: rows };
 }
 
 export function fairConfigFromEnv(env = process.env): FairConfig {

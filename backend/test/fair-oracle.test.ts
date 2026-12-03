@@ -33,6 +33,11 @@ describe("fair price", () => {
     expect(p.sources.find((s) => s.source === "binance")?.excluded).toBe("stale");
     expect(p.sources.find((s) => s.source === "kraken")?.excluded).toBe("outlier");
   });
+  it("confidence is the venues' robust disagreement, not one venue's distance", () => {
+    const p = fairPrice(ALL, quotes({ coinbase: 50_000, binance: 50_005, kraken: 49_995, okx: 50_010, bitstamp: 49_990, hyperliquid: 50_125 }), NOW, cfg)!;
+    expect(p.confBps).toBeGreaterThan(1);
+    expect(p.confBps).toBeLessThan(4);
+  });
   it("gives no price with fewer than the minimum venues", () => {
     expect(fairPrice(ALL, quotes({ hyperliquid: 60_000, coinbase: 60_010 }), NOW, cfg)).toBeNull();
   });
