@@ -419,3 +419,17 @@ export async function callsPaying(db: Query, wallets: WalletRef[]): Promise<Call
 /** A wallet proves it is asking for its own data (its linked wallets, its caller dashboard). */
 export const addEmailMessage = (w: WalletRef, issuedAt: number) =>
   ["TradrBot: add my email to this wallet", `${w.chain === "evm" ? "EVM" : "Solana"}: ${w.address}`, `Issued: ${new Date(issuedAt * 1000).toISOString()}`].join("\n");
+
+/** Every call, newest last. */
+export async function allCalls(db: Query): Promise<CallPartner[]> {
+  const { rows } = await db.query(`SELECT * FROM identity.call ORDER BY created_at`);
+  return rows.map((r) => ({ code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes, tier: r.tier }));
+}
+
+/** A caller's level by results: active traders brought. */
+export const LEVELS = [
+  { level: "gold", from: 100 },
+  { level: "silver", from: 25 },
+  { level: "bronze", from: 0 },
+] as const;
+export const levelOf = (active: number) => LEVELS.find((l) => active >= l.from)!.level;
