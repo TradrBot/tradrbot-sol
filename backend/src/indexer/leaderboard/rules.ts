@@ -22,6 +22,7 @@ export const SORT_KEYS = [
   "humanPnl",
   "trades",
   "winRate",
+  "won",
   "liquidations",
   "margin",
   "openNotional",
@@ -163,6 +164,8 @@ export function sortAccounts(rows: AccountRow[], key: SortKey, dir: "asc" | "des
         return roiBps(r.pnl, r.closedMargin);
       case "winRate":
         return winRateBps(r.wins, r.trades);
+      case "won":
+        return r.grossProfit;
       case "margin":
         return r.closedMargin;
       default:

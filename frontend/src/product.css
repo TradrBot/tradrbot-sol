@@ -1348,6 +1348,13 @@
 .pm-toast.is-visible {
   transform:translateY(0);
 }
+/* The toast is a popover (top layer, above open sheets): undo the browser's popover box. */
+.pm-toast[popover] {
+  top:auto;
+  left:auto;
+  margin:0;
+  overflow:visible;
+}
 @media (min-width:1600px) {
   .pm-chart {
     min-height:840px;
@@ -1745,3 +1752,7 @@
     margin:0;
   }
 }
+
+/* Testnet faucet: callers pick the amount */
+.tb-faucet-amount{display:flex;align-items:center;gap:10px;margin:-4px 0 4px;padding:8px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.1);font-size:13px;color:var(--muted,#9aa3ad);}
+.tb-faucet-amount input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:inherit;font:inherit;font-size:15px;font-weight:600;color:#fff;text-align:right;}

@@ -153,7 +153,12 @@ export function TradingSessionProvider({ children }) {
     return () => { active = false; };
   }, [me]);
   const username = profile.wallet === me ? profile.username : null;
-  const setUsername = useCallback((next) => setProfile({ wallet: me, username: next }), [me]);
+  // Through a ref, not the render's `me`: the name sheet that opens right after connecting keeps the setter from
+  // before the wallet was known, and saving there then wrote the name under no wallet (the tour and the header
+  // kept asking for a name until a reload).
+  const meRef = useRef(me);
+  meRef.current = me;
+  const setUsername = useCallback((next) => setProfile({ wallet: meRef.current, username: next }), []);
 
   useTabTitle(symbol, live.prices[symbol]);
 

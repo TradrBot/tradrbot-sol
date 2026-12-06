@@ -9,15 +9,16 @@ import { Shell, useProductUI } from '@/components/product/ProductUI';
 import { useTradingSession } from '@/hooks/useTradingSession';
 import { usePolledData } from '@/hooks/useBackendAccount';
 import { money, compact } from '@/lib/protocolModel';
-import { fetchLeaderboardAccounts, fetchPoints } from '@/lib/tradrbotApi';
+import { fetchLeaderboardAccounts, fetchLeaderboardPositions, fetchPoints } from '@/lib/tradrbotApi';
 import { API_WINDOW, shortAddress } from '@/lib/dashboardData';
 import { fmtPoints } from '@/lib/points';
 
-// Season leaderboard, real data only (/api/leaderboard/accounts): ranked by TradrBot Points by default, or by profit.
-// The period filters what counts (points and profit from closes in that window).
+// Season leaderboard, real data only: traders ranked by TradrBot Points or by volume (/api/leaderboard/accounts), and
+// the best winning trades (/api/leaderboard/positions). Net profit isn't a column: early on most accounts are down, and
+// a board full of red says nothing useful. The period filters what counts.
 const PAGE_SIZE = 25;
 const PERIODS = [['all', 'Season'], ['30d', '30D'], ['7d', '7D'], ['1d', '24H']];
-const SORTS = [['points', 'Points'], ['pnl', 'Profit'], ['agentPnl', 'Agents']];
+const SORTS = [['won', 'Top winners'], ['points', 'Points'], ['wins', 'Top trades'], ['volume', 'Volume'], ['agentPnl', 'Agents']];
 const sortsFor = (agents) => SORTS.filter(([id]) => agents || id !== 'agentPnl');
 const MAKER = { claude: 'Anthropic', gpt: 'OpenAI', grok: 'xAI', gemini: 'Google', deepseek: 'DeepSeek', kimi: 'Moonshot', qwen: 'Alibaba', other: 'Custom' };
 const agentProfit = (a) => (a.trades ? ` · ${signedShort(Number(a.pnl))} in ${a.trades} trade${a.trades === 1 ? '' : 's'}` : ' · no trades yet');
@@ -71,6 +72,13 @@ function AgentTags({ agents }) {
 }
 const signed = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + '$' + money(Math.abs(v));
 const tone = (v) => (v > 0 ? 'is-up' : v < 0 ? 'is-down' : '');
+const wonText = (v) => `+$${money(v)}`;
+const rateText = (v) => (v == null ? '—' : `${Math.round(v)}%`);
+// "3h ago", "2d ago": when a trade closed.
+const ago = (at) => {
+  const s = Math.max(0, Date.now() / 1000 - Number(at));
+  return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m ago` : s < 86_400 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86_400)}d ago`;
+};
 const initial = (name) => (name.replace(/^0x/, '')[0] || '?').toUpperCase();
 
 function Avatar({ t, big }) {
@@ -86,7 +94,7 @@ function Avatar({ t, big }) {
 export default function Ranking() {
   const features = useFeatures();
   const [period, setPeriod] = useState('all');
-  const [sort, setSort] = useState('points');
+  const [sort, setSort] = useState('won');
   const [search, setSearch] = useState(''), [q, setQ] = useState(''), [page, setPage] = useState(0);
   const [view, setView] = useState(null), [status, setStatus] = useState('loading'), [error, setError] = useState(''), [attempt, setAttempt] = useState(0);
   const { setModal } = useProductUI();
@@ -98,7 +106,9 @@ export default function Ranking() {
   useEffect(() => {
     let live = true;
     setStatus('loading'); setError('');
-    fetchLeaderboardAccounts({ window: API_WINDOW[period], page, q, sortKey: sort, sortDir: 'desc' })
+    (sort === 'wins'
+      ? fetchLeaderboardPositions(API_WINDOW[period]).then((body) => ({ wins: body.positions ?? [] }))
+      : fetchLeaderboardAccounts({ window: API_WINDOW[period], page, q, sortKey: sort, sortDir: 'desc' }))
       .then((body) => { if (live) { setView({ data: body, sort, page, q }); setStatus('ready'); } })
       .catch((reason) => { if (live) { setError(reason.message || 'The leaderboard could not be loaded.'); setStatus('error'); } });
     return () => { live = false; };
@@ -109,9 +119,16 @@ export default function Ranking() {
   const data = shown.data;
   const loading = status === 'loading';
   const agentsView = shown.sort === 'agentPnl';
+  const winsView = shown.sort === 'wins';
+  // Top trades: only the ones that made money, searched here (the endpoint has no search).
+  const needle = shown.q.toLowerCase();
+  const wins = (data?.wins ?? [])
+    .filter((p) => Number(p.pnl) > 0 && (!needle || p.user.toLowerCase().includes(needle) || p.username?.toLowerCase().includes(needle)))
+    .map((p, i) => ({ ...p, name: p.username || shortAddress(p.user), place: i + 1, pnl: Number(p.pnl), roi: Number(p.roi), coin: p.market.split('/')[0] }));
+  const tradeLine = (p) => `${p.coin} ${p.side} ${p.leverage}×`;
   const rows = (data?.accounts ?? []).filter((a) => !agentsView || a.agents?.length).map((a, i) => ({
     ...a, name: a.username || shortAddress(a.user), place: shown.page * PAGE_SIZE + i + 1,
-    points: Number(a.points ?? 0), pnl: Number(a.pnl ?? 0), volume: Number(a.volume ?? 0),
+    points: Number(a.points ?? 0), pnl: Number(a.pnl ?? 0), volume: Number(a.volume ?? 0), won: Number(a.won ?? 0), winRate: a.winRate == null ? null : Number(a.winRate),
     agentPnl: Number(a.agentPnl ?? 0), agentVolume: Number(a.agentVolume ?? 0), agentTrades: Number(a.agentTrades ?? 0),
   }));
   // Humans vs agents: the profit their winning trades made in the period (every account, not only this page).
@@ -121,9 +138,17 @@ export default function Ranking() {
   const humanShare = weight ? (humans / weight) * 100 : 50;
   const leader = bots > humans ? 'agents' : humans > bots ? 'humans' : null;
   const totalPages = data?.pageInfo?.totalPages ?? 1;
-  const podium = data && !shown.page && !shown.q ? rows.slice(0, 3) : [];
-  const main = (t) => (shown.sort === 'points' ? <>{fmtPoints(t.points)} <small>pts</small></> : agentsView ? <span className={tone(t.agentPnl)}>{signed(t.agentPnl)}</span> : <span className={tone(t.pnl)}>{signed(t.pnl)}</span>);
-  const other = (t) => (agentsView ? <>{t.agentTrades} agent trades · ${compact(t.agentVolume)} volume</> : <>{shown.sort === 'points' ? <span className={tone(t.pnl)}>{signed(t.pnl)}</span> : `${fmtPoints(t.points)} pts`} · ${compact(t.volume)} volume</>);
+  const podium = data && !shown.page && !shown.q ? (winsView ? wins : rows).slice(0, 3) : [];
+  const main = (t) => (winsView ? <span className="is-up">{signed(t.pnl)}</span>
+    : shown.sort === 'points' ? <>{fmtPoints(t.points)} <small>pts</small></>
+    : shown.sort === 'volume' ? <>${compact(t.volume)}</>
+    : shown.sort === 'won' ? <span className="is-up">{wonText(t.won)}</span>
+    : <span className={tone(t.agentPnl)}>{signed(t.agentPnl)}</span>);
+  const other = (t) => (winsView ? <><span className="is-up">+{Math.round(t.roi)}%</span> · {tradeLine(t)}</>
+    : agentsView ? <>{t.agentTrades} agent trades · ${compact(t.agentVolume)} volume</>
+    : shown.sort === 'volume' ? <>{fmtPoints(t.points)} pts · {t.trades} trades</>
+    : shown.sort === 'won' ? <>{rateText(t.winRate)} win rate · {t.trades} trades</>
+    : <>{t.won >= 0.005 ? <span className="is-up">{wonText(t.won)} won</span> : `${t.trades} trades`} · {rateText(t.winRate)} win rate</>);
   const linkFor = (t) => (t.user === me ? { to: '/profile', params: {} } : { to: '/u/$username', params: { username: t.username || t.user } });
   const who = (t) => <>{t.name}{t.user === me && <em className="tb-lb-you">you</em>}</>;
 
@@ -133,12 +158,12 @@ export default function Ranking() {
         <div>
           <span className="tb-pill">Season 1</span>
           <h1>Leaderboard</h1>
-          <p>{features.agents ? 'Every trader, ranked by TradrBot Points, by profit, or by what their AI agents made.' : 'Every trader, ranked by TradrBot Points or by profit.'} Points are points 👀</p>
+          <p>{features.agents ? 'Every trader ranked by TradrBot Points, by what their winning trades made, or by volume. Plus the best trades of the season and what the AI agents made.' : 'Every trader ranked by TradrBot Points, by what their winning trades made, or by volume. Plus the best trades of the season.'} Points are points 👀</p>
         </div>
         <button type="button" className="tb-lb-claim" onClick={() => setModal({ type: 'username' })}>Claim username</button>
       </section>
 
-      {features.agents && <section className={`tb-lb-versus${loading ? ' is-loading' : ''}`} aria-label="Humans vs agents">
+      {features.agents && !winsView && <section className={`tb-lb-versus${loading ? ' is-loading' : ''}`} aria-label="Humans vs agents">
         <div className={`tb-lb-side${leader === 'humans' ? ' is-lead' : ''}`}>
           <span><Users size={15} /> Humans won</span>
           <strong className="is-up">{data ? `+$${money(humans)}` : '—'}</strong>
@@ -176,14 +201,14 @@ export default function Ranking() {
         {podium.length > 0 && <ol className={`tb-lb-podium${loading ? ' is-loading' : ''}`} aria-label="Top three">
           {podium.map((t, i) => {
             const link = linkFor(t);
-            return <li key={t.user} className={`is-${i + 1}`}>
+            return <li key={winsView ? t.id : t.user} className={`is-${i + 1}`}>
               <Link to={link.to} params={link.params}>
                 <span className="tb-lb-medal">{i + 1}</span>
                 <Avatar t={t} big />
                 <b>{who(t)}</b>
                 <strong>{main(t)}</strong>
                 <small>{other(t)}</small>
-                {features.agents && t.agents?.length > 0 && <AgentTags agents={t.agents} />}
+                {features.agents && !winsView && t.agents?.length > 0 && <AgentTags agents={t.agents} />}
               </Link>
             </li>;
           })}
@@ -192,7 +217,14 @@ export default function Ranking() {
         <section className={`tb-card tb-lb-list${loading ? ' is-loading' : ''}`} aria-busy={loading}>
           <table className="tb-table">
             <thead>
-              {agentsView ? <tr>
+              {winsView ? <tr>
+                <th>#</th>
+                <th>Trader</th>
+                <th>Trade</th>
+                <th className="is-num is-sorted">Profit</th>
+                <th className="is-num">Return</th>
+                <th className="is-num">Closed</th>
+              </tr> : agentsView ? <tr>
                 <th>#</th>
                 <th>Trader</th>
                 <th>Agents</th>
@@ -203,14 +235,26 @@ export default function Ranking() {
                 <th>#</th>
                 <th>Trader</th>
                 <th className={`is-num${shown.sort === 'points' ? ' is-sorted' : ''}`}>Points</th>
-                <th className={`is-num${shown.sort === 'pnl' ? ' is-sorted' : ''}`}>Profit</th>
+                <th className={`is-num${shown.sort === 'won' ? ' is-sorted' : ''}`} title="Profit of winning trades, losses not subtracted">Won</th>
+                <th className="is-num">Win rate</th>
                 {features.agents && <th>Agents</th>}
-                <th className="is-num">Volume</th>
+                <th className={`is-num${shown.sort === 'volume' ? ' is-sorted' : ''}`}>Volume</th>
                 <th className="is-num">Trades</th>
               </tr>}
             </thead>
             <tbody>
-              {rows.map((t) => {
+              {winsView && wins.map((t) => {
+                const link = linkFor(t);
+                return <tr key={t.id} className={t.user === me ? 'is-me' : ''}>
+                  <td className="tb-lb-place">{t.place}</td>
+                  <td><Link to={link.to} params={link.params} className="tb-lb-trader"><Avatar t={{ ...t, bot: undefined }} />{who(t)}</Link></td>
+                  <td className="tb-cell-soft">{tradeLine(t)}</td>
+                  <td className="is-num tb-pnl is-sorted is-up">{signed(t.pnl)}</td>
+                  <td className="is-num is-up">+{Math.round(t.roi)}%</td>
+                  <td className="is-num tb-cell-soft">{ago(t.closedAt)}</td>
+                </tr>;
+              })}
+              {!winsView && rows.map((t) => {
                 const link = linkFor(t);
                 return <tr key={t.user} className={t.user === me ? 'is-me' : ''}>
                   <td className="tb-lb-place">{t.place}</td>
@@ -222,16 +266,17 @@ export default function Ranking() {
                     <td className="is-num tb-cell-soft">{t.agentTrades}</td>
                   </> : <>
                     <td className={`is-num tb-lb-pts${shown.sort === 'points' ? ' is-sorted' : ''}`}>{fmtPoints(t.points)}</td>
-                    <td className={`is-num tb-pnl ${tone(t.pnl)}${shown.sort === 'pnl' ? ' is-sorted' : ''}`}>{signed(t.pnl)}</td>
+                    <td className={`is-num tb-pnl${t.won >= 0.005 ? ' is-up' : ' tb-cell-soft'}${shown.sort === 'won' ? ' is-sorted' : ''}`}>{t.won >= 0.005 ? wonText(t.won) : '—'}</td>
+                    <td className="is-num tb-cell-soft">{rateText(t.winRate)}</td>
                     {features.agents && <td><AgentTags agents={t.agents} /></td>}
-                    <td className="is-num tb-cell-soft">${compact(t.volume)}</td>
+                    <td className={`is-num${shown.sort === 'volume' ? ' is-sorted' : ' tb-cell-soft'}`}>${compact(t.volume)}</td>
                     <td className="is-num tb-cell-soft">{t.trades}</td>
                   </>}
                 </tr>;
               })}
             </tbody>
           </table>
-          {!rows.length && <div className="tb-table-empty">{!data ? 'Loading leaderboard…' : shown.q ? 'No matching traders.' : (shown.sort === 'agentPnl' ? 'No agent trades in this period yet.' : 'No trades in this period yet.')}</div>}
+          {!(winsView ? wins : rows).length && <div className="tb-table-empty">{!data ? 'Loading leaderboard…' : shown.q ? 'No matching traders.' : winsView ? 'No winning trades in this period yet.' : (shown.sort === 'agentPnl' ? 'No agent trades in this period yet.' : 'No trades in this period yet.')}</div>}
           {totalPages > 1 && <div className="tb-lb-pages">
             <button type="button" className="tb-table-btn" disabled={!page || loading} onClick={() => setPage(page - 1)}>← Previous</button>
             <span>{page + 1} / {totalPages}</span>

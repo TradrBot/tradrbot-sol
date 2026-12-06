@@ -21,7 +21,7 @@ const useStatsHistory=range=>usePolledData(`stats-history:${range}`,()=>fetchSta
 export default function House() {
   const {account} = useTradingSession();
   const [market,setMarket]=useState('BTC');
-  const [fundMetric,setFundMetric]=useState('housePnl');
+  const [fundMetric,setFundMetric]=useState('balance');
   const [spread,setSpread]=useState('10');
   const [heatMarket,setHeatMarket]=useState('BTC'),[pnlMarket,setPnlMarket]=useState('BTC');
   const [heatTf,setHeatTf]=useState('15m');
@@ -42,6 +42,14 @@ export default function House() {
   const free=Number(stats?.bankroll??house?.bankroll??0);
   const debt=Number(stats?.queue.total??house?.queue??0);
   const housePnL=Number(stats?.housePnl??house?.housePnl??0);
+  // The pool balance over time, rebuilt backwards from today's balance: the pool's cash moves with what it wins from
+  // traders (housePnl) plus what it owes but couldn't pay yet (a win that goes to the line doesn't leave the pool).
+  // Team top-ups aren't in the history.
+  const histPoints=fundHistory.data?.points??[];
+  const lastP=histPoints.at(-1);
+  const moved=p=>Number(p.housePnl||0)+Number(p.queue||0);
+  const balanceSeries=stats&&lastP?histPoints.map(p=>({t:p.t*1000,p:Math.max(0,free-(moved(lastP)-moved(p)))})):[];
+  const FUND={balance:['Pool balance over time','Pool balance'],housePnl:['Pool profit / loss over time','Profit / loss'],queue:['Owed to traders over time','Owed to traders']};
   const unavailable=(feed,what)=>feed.error&&!feed.data?<DataError what={what} error={feed.error} onRetry={feed.retry}/>:null;
   const exposurePoints=exposureHistory.data?.markets.find(m=>asset(m.name)===market)?.points??[];
   const heat=byName(heatMarket),candles=(candleFeed.data??[]).map(c=>({...c,p:c.c})),price=Number(heat?.price??0)||Number(candles.at(-1)?.c??0);
@@ -85,8 +93,9 @@ export default function House() {
       </section>
       {unavailable(statsFeed,'pool stats')}
 
-      <Panel title="Pool over time" className="ds-plot-panel" aside={<ChartTools label="Pool chart range" range={fundRange} onRange={setFundRange} ranges={RANGES} paused={fundPaused} onPause={setFundPaused}><FilterSelect label="Pool chart metric" value={fundMetric} onChange={setFundMetric} items={[["housePnl","Profit / loss"],["queue","Owed to traders"]]}/></ChartTools>}>
-        {unavailable(fundHistory,'pool history')||<SnapshotChart paused={fundPaused} zero xFormat={rangeFormat(fundRange)} empty={fundHistory.loading?'Loading…':'No activity yet.'} label={fundMetric==='housePnl'?'Pool profit and loss over time':'Profit owed to traders over time'} height={300} series={fundHistory.data?[{name:fundMetric==='housePnl'?'Profit / loss':'Owed to traders',data:pointSeries(fundHistory.data.points,fundMetric),fill:true}]:[]}/>}
+      <Panel title={FUND[fundMetric][0]} className="ds-plot-panel" aside={<ChartTools label="Pool chart range" range={fundRange} onRange={setFundRange} ranges={RANGES} paused={fundPaused} onPause={setFundPaused}><FilterSelect label="Pool chart metric" value={fundMetric} onChange={setFundMetric} items={Object.entries(FUND).map(([id,[,l]])=>[id,l])}/></ChartTools>}>
+        {unavailable(fundHistory,'pool history')||<SnapshotChart paused={fundPaused} zero xFormat={rangeFormat(fundRange)} empty={fundHistory.loading||(fundMetric==='balance'&&!stats)?'Loading…':'No activity yet.'} label={FUND[fundMetric][0]} height={300} series={fundHistory.data?[{name:FUND[fundMetric][1],data:fundMetric==='balance'?balanceSeries:pointSeries(fundHistory.data.points,fundMetric),fill:true}]:[]}/>}
+        {fundMetric==='balance'&&<p className="tb-por-note">The money the pool has to pay winners. It goes up when traders lose and down when they win.</p>}
       </Panel>
 
       <Panel title="Open positions by market">

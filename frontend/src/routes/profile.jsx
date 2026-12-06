@@ -189,6 +189,11 @@ export default function Profile() {
     };
   }
   const { name, result } = view;
+  // For the share card: the margin behind every trade (closed and open), the base of the % return, and the best trade.
+  const staked = [...(isPublic ? remote.history : account.history).filter((t) => t.type === "close" || t.type === "liquidation"), ...(isPublic ? remote.positions : account.positions)].reduce((s, t) => s + Number(t.margin ?? 0), 0);
+  const best = view.summary.best[0];
+  const signed = (v) => `${v >= 0 ? "+" : "−"}$${money(Math.abs(v))}`;
+  const pctOf = (x, base) => `${((x / base) * 100).toFixed(x / base >= 1 ? 0 : 1)}%`;
   const chartKey = chartMetric === "equity" ? "equity" : "realizedPnl";
   const pnlFresh = pnl.key === pnlKey;
   const series = pnlFresh && pnl.data ? pnlChartSeries(pnl.data, chartKey) : [];
@@ -215,14 +220,22 @@ export default function Profile() {
             data: {
               title: name,
               address: isPublic ? publicUser : me,
-              value: `${result >= 0 ? "+" : "−"}$${money(Math.abs(result))}`,
-              tone: result >= 0 ? "up" : "down",
-              detail: "Net PnL",
-              stats: [
-                ["Trades", String(view.kpis.trades)],
-                ["Win rate", view.kpis.trades ? `${Math.round((view.kpis.wins / view.kpis.trades) * 100)}%` : "–"],
-                ["Volume", `$${compact(view.kpis.volume)}`],
+              nameable: true,
+              // Every number is the account's real one; the card only lets people pick which ones to show.
+              headlines: [
+                { id: "pnl", label: "PnL ($)", value: signed(result), tone: result >= 0 ? "up" : "down", detail: "Net PnL · all time" },
+                ...(staked > 0 ? [{ id: "roi", label: "PnL (%)", value: `${result >= 0 ? "+" : "−"}${pctOf(Math.abs(result), staked)}`, tone: result >= 0 ? "up" : "down", detail: "Return on margin · all time" }] : []),
+                ...(best ? [{ id: "best", label: "Best trade", value: signed(Number(best.pnl)), tone: Number(best.pnl) >= 0 ? "up" : "down", detail: ["Best trade", best.market, best.side, Number(best.leverage) ? `${Number(best.leverage)}×` : ""].filter(Boolean).join(" · ") }] : []),
+                { id: "volume", label: "Volume", value: `$${compact(view.kpis.volume)}`, tone: "flat", detail: "Volume traded · all time" },
               ],
+              chips: [
+                { id: "trades", label: "Trades", value: String(view.kpis.trades) },
+                { id: "winrate", label: "Win rate", value: view.kpis.trades ? `${Math.round((view.kpis.wins / view.kpis.trades) * 100)}%` : "–" },
+                { id: "volume", label: "Volume", value: `$${compact(view.kpis.volume)}` },
+                ...(staked > 0 ? [{ id: "roi", label: "Return", value: `${result >= 0 ? "+" : "−"}${pctOf(Math.abs(result), staked)}` }] : []),
+                ...(view.summary.avgLeverage != null ? [{ id: "lev", label: "Avg leverage", value: `${Math.round(view.summary.avgLeverage)}×` }] : []),
+              ],
+              defaultChips: ["points", "trades", "volume"],
             },
           })
         }

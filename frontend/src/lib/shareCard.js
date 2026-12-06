@@ -1,11 +1,12 @@
 // The TradrBot share card: a 1200×630 PNG (the size X and Telegram preview). The in-app preview shows this same image.
 //
-// Built around the account's NFT: its office background, blurred and darkened, fills the card; the bot itself, cut out
-// of that background, stands large on the right; the result and the stats sit on the left over the dark side.
+// Three looks (`look`): "nft" is built around the account's NFT (its office background blurred and darkened, the bot
+// cut out and standing large on the right); "logo" puts the TradrBot mascot there on a plain dark card; "plain" is text
+// only. The result and the stats always sit on the left.
 const W = 1200;
 const H = 630;
 const RARITY = { Legendary: { label: "LEGENDARY", color: "#f5c542" }, Epic: { label: "EPIC", color: "#c084fc" }, Rare: { label: "RARE", color: "#60a5fa" } };
-const TONE = { up: "#3ddc84", down: "#ff5c5c" };
+const TONE = { up: "#3ddc84", down: "#ff5c5c", flat: "#ffffff" };
 
 const loadImage = (src, crossOrigin = false) =>
   new Promise((resolve, reject) => {
@@ -53,18 +54,19 @@ async function bestRarity(metadataUrl) {
 
 /**
  * `bot` is the NFT image URL (…/api/nft/<id>.png); the cut-out (…/<id>.bot.png), the background (…/<id>.bg.png) and the
- * metadata (…/<id>) come from the same place. Without a bot, the TradrBot logo stands in on a plain dark card.
+ * metadata (…/<id>) come from the same place. Without a bot the "nft" look falls back to "logo".
+ * `stats` are up to 3 chips: [label, value, gold?]. `title` may be empty (name hidden).
  */
-export async function drawShareCard({ title, value, tone, detail, stats = [], bot, botId, points = null }) {
+export async function drawShareCard({ title, value, tone, detail, stats = [], bot, botId, look = "nft" }) {
   await document.fonts?.ready;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
-  const base = bot?.replace(/\.png$/, "");
+  const base = look === "nft" ? bot?.replace(/\.png$/, "") : null;
   const [bg, cut, rarity, logo] = await Promise.all([
     base ? loadImage(`${base}.bg.png`, true).catch(() => null) : null,
-    base ? loadImage(`${base}.bot.png`, true).catch(() => null) : loadImage("/brand/tradrbot.webp").catch(() => null),
+    base ? loadImage(`${base}.bot.png`, true).catch(() => null) : look === "plain" ? null : loadImage("/brand/tradrbot.webp").catch(() => null),
     base ? bestRarity(base) : null,
     loadImage("/brand/tradrbot-128.png").catch(() => null),
   ]);
@@ -120,17 +122,18 @@ export async function drawShareCard({ title, value, tone, detail, stats = [], bo
   ctx.font = "700 30px Inter, system-ui, sans-serif";
   ctx.fillText("TradrBot", X + 54, 84);
   let px = X;
-  if (botId) px += pill(ctx, px, 152, `#${botId} · SEASON 1`) + 10;
+  if (botId && base) px += pill(ctx, px, 152, `#${botId} · SEASON 1`) + 10;
   if (rarity) pill(ctx, px, 152, RARITY[rarity].label, { color: RARITY[rarity].color, fill: `${RARITY[rarity].color}1f`, stroke: `${RARITY[rarity].color}66` });
 
   // Who and the result.
   ctx.fillStyle = "rgba(255,255,255,0.72)";
   ctx.font = "500 30px Inter, system-ui, sans-serif";
-  ctx.fillText(title, X, 236);
+  if (title) ctx.fillText(title, X, 236);
   const color = TONE[tone] ?? "#ffffff";
   let size = 124;
   ctx.font = `800 ${size}px Inter, system-ui, sans-serif`;
-  while (ctx.measureText(value).width > 520 && size > 64) ctx.font = `800 ${(size -= 4)}px Inter, system-ui, sans-serif`;
+  const room = look === "plain" ? 1000 : 520;
+  while (ctx.measureText(value).width > room && size > 64) ctx.font = `800 ${(size -= 4)}px Inter, system-ui, sans-serif`;
   ctx.save();
   ctx.shadowColor = `${color}66`;
   ctx.shadowBlur = 34;
@@ -139,11 +142,10 @@ export async function drawShareCard({ title, value, tone, detail, stats = [], bo
   ctx.restore();
   ctx.fillStyle = "rgba(255,255,255,0.55)";
   ctx.font = "600 18px 'JetBrains Mono', ui-monospace, monospace";
-  ctx.fillText(`${detail.toUpperCase()} · ALL TIME`, X, 394);
+  ctx.fillText(detail.toUpperCase(), X, 394);
 
-  // Stats as glass chips; the season's TradrBot Points come first, in gold (they replace the win rate).
-  const chips = points == null ? stats : [["Points", Math.round(points).toLocaleString("en-US"), true], ...stats.filter(([l]) => l !== "Win rate")];
-  chips.slice(0, 3).forEach(([label, v, gold], i) => {
+  // Stats as glass chips; TradrBot Points in gold.
+  stats.slice(0, 3).forEach(([label, v, gold], i) => {
     const cx = X + i * 172;
     roundRect(ctx, cx, 432, 158, 96, 18);
     ctx.fillStyle = gold ? "rgba(245,197,66,0.16)" : "rgba(255,255,255,0.06)";

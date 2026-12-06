@@ -44,6 +44,8 @@ import { connectWallet, watchWallets } from "@/lib/wallets";
 import { loginWithEmail, PRIVY_APP_ID } from "@/lib/emailLogin";
 import { acceptCall, pendingCall } from "@/lib/calls";
 import { API_URL, CLUSTER, NETWORK_NAME, TESTNET, claimTestUsdg } from "@/lib/backend";
+// Wallet and social in-app browsers: no file downloads there.
+const IN_APP_BROWSER = typeof navigator !== "undefined" && /OKApp|OKEx|MetaMaskMobile|Trust|TokenPocket|Bitget|Phantom|Solflare|Backpack|CoinbaseWallet|Telegram|Instagram|FBAN|FBAV|Twitter|; wv\)/i.test(navigator.userAgent);
 import { TRUSTED } from "@/lib/tradrbotClient";
 import BotAvatar, { useBotImage } from "@/components/product/BotAvatar";
 import { usePolledData } from "@/hooks/useBackendAccount";
@@ -75,6 +77,20 @@ export function ProductUIProvider({ children }) {
     const timer = setTimeout(() => setNotice(""), 4200);
     return () => clearTimeout(timer);
   }, [notice]);
+  // Sheets are modal <dialog>s, drawn in the browser's top layer above everything else: a plain toast would sit
+  // under an open sheet, so an error said while it is open (a deposit, the faucet) was never seen. The toast is a
+  // popover in the same top layer, raised again each time it speaks so it lands above whatever sheet is open now.
+  const toastRef = useRef(null);
+  useEffect(() => {
+    const el = toastRef.current;
+    if (!el?.showPopover) return;
+    try {
+      if (el.matches(":popover-open")) el.hidePopover();
+      el.showPopover();
+    } catch {
+      /* no popover support: it shows as a normal fixed toast */
+    }
+  }, [notice]);
   return (
     <ProductUIContext.Provider
       value={{ modal, setModal, notice, notify: setNotice, language, setLanguage }}
@@ -87,7 +103,7 @@ export function ProductUIProvider({ children }) {
       {features.referrals && <InviteAccept notify={setNotice} openWallet={() => setModal({ type: "wallet" })} />}
       <Onboarding />
       {features.nft && <BotRevealWatcher address={account.protocol?.wallet} activated={account.activated === true} blocked={!!modal} />}
-      <div role="status" className={`pm-toast ${notice ? "is-visible" : ""}`}>
+      <div ref={toastRef} popover="manual" role="status" className={`pm-toast ${notice ? "is-visible" : ""}`}>
         {notice}
       </div>
     </ProductUIContext.Provider>
@@ -713,28 +729,51 @@ function Modal({ value, close }) {
   const share = value.data || {};
   // Built only from the real numbers the caller passes (or the connected account's realized PnL).
   const shareTitle = share.title || ownUsername || (walletAddress ? `${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}` : "TradrBot");
-  const shareValue = share.value || "$" + money(account.history.reduce((s, p) => s + p.pnl, 0));
-  const shareDetail = share.detail || "Net PnL";
   const shareWallet = value.type === "share" ? share.address ?? walletAddress : null;
   const shareBot = useBotImage(shareWallet);
   // The wallet's TradrBot Points (season total) on the card and in the copied text.
   const sharePointsFeed = usePolledData(shareWallet ? `points:${shareWallet.toLowerCase()}` : null, () => fetchPoints(shareWallet), 60_000);
   const sharePoints = sharePointsFeed.data ? Number(sharePointsFeed.data.total) : null;
+  // What the card shows is the user's pick among real numbers: the big one, up to 3 chips, the name and the look.
+  const shareHeadlines = share.headlines ?? [{ id: "pnl", label: "PnL ($)", value: share.value || "$" + money(account.history.reduce((s, p) => s + p.pnl, 0)), tone: share.tone, detail: share.detail || "Net PnL · all time" }];
+  const shareChipPool = [
+    ...(sharePoints != null ? [{ id: "points", label: "Points", value: Math.round(sharePoints).toLocaleString("en-US"), gold: true }] : []),
+    ...(share.chips ?? (share.stats ?? []).map(([label, v]) => ({ id: label, label, value: v }))),
+  ];
+  const [cardPick, setCardPick] = useState({});
+  useEffect(() => setCardPick({}), [value]); // every card opens with its defaults
+  const pick = { headline: shareHeadlines[0].id, name: true, look: "nft", chips: share.defaultChips ?? shareChipPool.slice(0, 3).map((c) => c.id), ...cardPick };
+  const shareHead = shareHeadlines.find((h) => h.id === pick.headline) ?? shareHeadlines[0];
+  const shareChips = pick.chips.map((id) => shareChipPool.find((c) => c.id === id)).filter(Boolean).slice(0, 3);
+  const shareLook = pick.look === "nft" && !shareBot.image ? "logo" : pick.look;
+  const shareName = share.nameable && !pick.name ? "" : shareTitle;
+  const shareValue = shareHead.value;
+  const shareDetail = shareHead.detail;
+  const cardArgs = { title: shareName, value: shareValue, tone: shareHead.tone, detail: shareDetail, stats: shareChips.map((c) => [c.label, c.value, c.gold]), bot: shareBot.image, botId: shareBot.id, look: shareLook };
+  const toggleChip = (id) => setCardPick((p) => {
+    const now = p.chips ?? pick.chips;
+    return { ...p, chips: now.includes(id) ? now.filter((x) => x !== id) : [...now.slice(-2), id] };
+  });
   // The preview is the exact PNG the download saves.
   const [shareCard, setShareCard] = useState(null);
-  const shareKey = value.type === "share" ? [shareTitle, shareValue, share.tone, shareDetail, JSON.stringify(share.stats ?? []), shareBot.image, shareBot.id, sharePoints].join("|") : null;
+  const shareKey = value.type === "share" ? JSON.stringify(cardArgs) : null;
   useEffect(() => {
     if (!shareKey) return undefined;
     let live = true;
     let url;
-    drawShareCard({ title: shareTitle, value: shareValue, tone: share.tone, detail: shareDetail, stats: share.stats, bot: shareBot.image, botId: shareBot.id, points: sharePoints })
-      .then((blob) => { if (!live || !blob) return; url = URL.createObjectURL(blob); setShareCard({ key: shareKey, blob, url }); })
+    drawShareCard(cardArgs)
+      .then(async (blob) => {
+        if (!live || !blob) return;
+        // In wallet browsers a blob: image can't be saved with a long-press; a data: image can.
+        url = IN_APP_BROWSER ? await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); }) : URL.createObjectURL(blob);
+        if (live) setShareCard({ key: shareKey, blob, url });
+      })
       .catch(() => {});
-    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+    return () => { live = false; if (url?.startsWith("blob:")) URL.revokeObjectURL(url); };
     // shareKey covers every input of the card
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shareKey]);
-  const shareText = [`TradrBot · ${shareTitle}`, `${shareValue} ${shareDetail.toLowerCase()}`, ...(share.stats ?? []).map(([l, v]) => `${l}: ${v}`), ...(sharePoints != null ? [`TradrBot Points: ${sharePoints.toLocaleString("en-US")}`] : []), "Make DeFi great again."].join("\n");
+  const shareText = [shareName ? `TradrBot · ${shareName}` : "TradrBot", `${shareValue} ${shareDetail.toLowerCase()}`, ...shareChips.map((c) => `${c.id === "points" ? "TradrBot Points" : c.label}: ${c.value}`), "Make DeFi great again."].join("\n");
   async function copy() {
     try {
       await navigator.clipboard.writeText(shareText);
@@ -744,7 +783,23 @@ function Modal({ value, close }) {
     }
   }
   async function download() {
-    const blob = shareCard?.blob ?? (await drawShareCard({ title: shareTitle, value: shareValue, tone: share.tone, detail: shareDetail, stats: share.stats, bot: shareBot.image, botId: shareBot.id, points: sharePoints }));
+    const blob = shareCard?.key === shareKey ? shareCard.blob : await drawShareCard(cardArgs);
+    if (!blob) return setError("Could not draw your card. Try again.");
+    // Phones: the native share sheet ("Save image", X, Telegram…). Wallet in-app browsers (OKX, MetaMask, Trust)
+    // ignore <a download>, so there the preview is a data: image the user can long-press to save.
+    const file = new File([blob], "tradrbot-card.png", { type: "image/png" });
+    if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text: shareText });
+        return;
+      } catch (e) {
+        if (e?.name === "AbortError") return;
+      }
+    }
+    if (IN_APP_BROWSER) {
+      notify("Long-press the image to save it.");
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -1100,6 +1155,22 @@ function Modal({ value, close }) {
               {shareCard?.key === shareKey
                 ? <img src={shareCard.url} alt={`TradrBot card: ${shareTitle}, ${shareValue}`} />
                 : <span><Loader2 size={18} className="pm-wallet-spin" /> Drawing your card…</span>}
+            </div>
+            {IN_APP_BROWSER && shareCard?.key === shareKey && <p className="pm-sheet-note">Long-press the image to save it.</p>}
+            <div className="tb-share-opts">
+              {shareHeadlines.length > 1 && <div><span>Show</span><div className="tb-share-seg">
+                {shareHeadlines.map((h) => <button key={h.id} type="button" aria-pressed={shareHead.id === h.id} onClick={() => setCardPick((p) => ({ ...p, headline: h.id }))}>{h.label}</button>)}
+              </div></div>}
+              {shareChipPool.length > 0 && <div><span>Stats <small>up to 3</small></span><div className="tb-share-seg">
+                {shareChipPool.map((c) => <button key={c.id} type="button" aria-pressed={shareChips.some((x) => x.id === c.id)} onClick={() => toggleChip(c.id)}>{c.label}</button>)}
+              </div></div>}
+              <div><span>Look</span><div className="tb-share-seg">
+                {[["nft", "My NFT"], ["logo", "TradrBot"], ["plain", "Text only"]].filter(([id]) => id !== "nft" || shareBot.image).map(([id, l]) => <button key={id} type="button" aria-pressed={shareLook === id} onClick={() => setCardPick((p) => ({ ...p, look: id }))}>{l}</button>)}
+              </div></div>
+              {share.nameable && <div><span>Name</span><div className="tb-share-seg">
+                <button type="button" aria-pressed={pick.name} onClick={() => setCardPick((p) => ({ ...p, name: true }))}>Show</button>
+                <button type="button" aria-pressed={!pick.name} onClick={() => setCardPick((p) => ({ ...p, name: false }))}>Hide</button>
+              </div></div>}
             </div>
             <div className="pm-modal-actions">
               <button className="luna-btn" onClick={copy}>

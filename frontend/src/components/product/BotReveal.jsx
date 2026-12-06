@@ -329,7 +329,15 @@ export default function BotRevealWatcher({ address, activated, blocked }) {
   const who = demo ?? address;
   useEffect(() => {
     if (!who || dismissed || open || blocked) return;
-    if (demo || (activated && (replay != null || !seen(who)))) setOpen(true);
+    if (demo || replay != null) { if (demo || activated) setOpen(true); return undefined; }
+    if (!activated || seen(who)) return undefined;
+    // A wallet holding a one-of-one gets no season bot: nothing to reveal (and the reveal would wait forever).
+    let live = true;
+    fetchBotByWallet(who).then(
+      (b) => { if (!live) return; if (b?.oneOfOne) markSeen(who); else setOpen(true); },
+      () => { if (live) setOpen(true); },
+    );
+    return () => { live = false; };
   }, [who, demo, replay, activated, blocked, dismissed, open]);
   if (!open) return null;
   return <BotReveal address={who} onClose={() => { setOpen(false); setDismissed(true); }} />;

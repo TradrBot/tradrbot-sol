@@ -327,37 +327,57 @@ function when(at, step) {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-/** One metric over the chosen period. Revenue is stacked by source; hover a bar for the numbers. */
+/** One metric over the chosen period. Revenue is stacked by source; hover a bar for its numbers. */
 function TimeChart({ series, step, range, onRange, busy }) {
   const [metric, setMetric] = useState("revenue");
+  const [hover, setHover] = useState(null); // index of the bar under the mouse
   const [, label, value, format] = METRICS.find((x) => x[0] === metric);
-  const max = Math.max(metric === "revenue" ? 0.01 : 1, ...series.map(value));
+  const max = niceMax(Math.max(metric === "revenue" ? 0.01 : 1, ...series.map(value)));
   const total = series.reduce((s, x) => s + value(x), 0);
   const per = step < 86_400 ? "hour" : step < 604_800 ? "day" : step < 2_000_000 ? "week" : "month";
+  const ticks = series.length > 1 ? [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * (series.length - 1))) : [0];
+  const h = hover != null ? series[hover] : null;
+  const side = hover == null ? "" : hover > series.length * 0.6 ? " is-left" : "";
   return <div className="tb-admin-daily">
     <div className="tb-admin-chart-head">
       <div className="tb-admin-tabs" role="tablist" aria-label="Metric">
         {METRICS.map(([id, l]) => <button key={id} type="button" role="tab" aria-selected={metric === id} onClick={() => setMetric(id)}>{l}</button>)}
       </div>
-      <div className="tb-admin-tabs" role="tablist" aria-label="Period">
+      <div className="tb-admin-range" role="tablist" aria-label="Period">
         {RANGES.map(([id, l]) => <button key={id} type="button" role="tab" aria-selected={range === id} onClick={() => onRange(id)} disabled={busy && range !== id}>{l}</button>)}
       </div>
     </div>
     <p className="tb-admin-total"><strong>{format(total)}</strong> <span>{label.toLowerCase()} · by {per}</span></p>
-    <div className="tb-admin-bars" style={{ gridTemplateColumns: `repeat(${series.length}, minmax(0, 1fr))` }}>
-      {series.map((x) => (
-        <div key={x.at} className="tb-admin-day" title={`${when(x.at, step)}\nRevenue ${money(x.revenue)} (fees ${money(x.fees)}, activation ${money(x.activation)}, packs ${money(x.packs)})\nAI cost ${money(x.ai, 4)}\nVolume ${big(x.volume)} · ${x.trades} trades\n${x.newWallets} new wallets · deposits ${big(x.deposits)}`}>
-          {metric === "revenue"
-            ? [...STACK].reverse().map(([k]) => <i key={k} style={{ height: `${(x[k] / max) * 100}%`, background: SOURCE_COLOR[k] }} />)
-            : <i style={{ height: `${(value(x) / max) * 100}%`, background: "#f5c542" }} />}
-        </div>
-      ))}
+    <div className="tb-admin-plot">
+      <div className="tb-admin-yaxis" aria-hidden="true">
+        {[1, 0.5, 0].map((f) => <div key={f}><span>{format(max * f)}</span></div>)}
+      </div>
+      <div className="tb-admin-bars" style={{ gridTemplateColumns: `repeat(${series.length}, minmax(0, 1fr))` }} onMouseLeave={() => setHover(null)}>
+        {series.map((x, i) => (
+          <div key={x.at} className={`tb-admin-day${hover === i ? " is-hover" : ""}${hover != null && hover !== i ? " is-dim" : ""}`} onMouseEnter={() => setHover(i)}>
+            {metric === "revenue"
+              ? [...STACK].reverse().map(([k]) => x[k] > 0 && <i key={k} style={{ height: `${(x[k] / max) * 100}%`, background: SOURCE_COLOR[k] }} />)
+              : value(x) > 0 && <i style={{ height: `${(value(x) / max) * 100}%`, background: SOURCE_COLOR.fees }} />}
+          </div>
+        ))}
+        {h && <div className={`tb-admin-tip${side}`} style={{ left: `${((hover + (side ? 0 : 1)) / series.length) * 100}%` }}>
+          <span>{when(h.at, step)}</span>
+          <strong>{format(value(h))}{metric === "revenue" ? "" : ` ${label.toLowerCase()}`}</strong>
+          {metric === "revenue" && STACK.map(([k, l]) => <em key={k}><i style={{ background: SOURCE_COLOR[k] }} />{l}<b>{money(h[k])}</b></em>)}
+        </div>}
+      </div>
     </div>
-    <div className="tb-admin-axis"><span>{series[0] && when(series[0].at, step)}</span><span>{series.length > 2 && when(series[Math.floor(series.length / 2)].at, step)}</span><span>now</span></div>
+    <div className="tb-admin-axis">{ticks.map((i, n) => <span key={n}>{n === ticks.length - 1 && series.length > 1 ? "now" : series[i] && when(series[i].at, step)}</span>)}</div>
     {metric === "revenue" && <div className="tb-admin-legend">
       {STACK.map(([k, l]) => <span key={k}><i style={{ background: SOURCE_COLOR[k] }} /> {l}</span>)}
     </div>}
   </div>;
+}
+
+/** A round top for the y axis (1, 2, 2.5 or 5 times a power of ten), so the grid labels read cleanly. */
+function niceMax(v) {
+  const p = 10 ** Math.floor(Math.log10(v));
+  return [1, 2, 2.5, 5, 10].map((m) => m * p).find((x) => x >= v) ?? v;
 }
 
 /**

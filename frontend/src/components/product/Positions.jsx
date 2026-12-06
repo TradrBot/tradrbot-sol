@@ -130,9 +130,18 @@ export default function Positions({ historyOnly = false, hideTabs = false, contr
                             type: "share",
                             data: {
                               title: `${p.symbol} / ${p.side.toUpperCase()} / ${p.leverage}×`,
-                              value: value == null ? "—" : `${value >= 0 ? "+" : "−"}$${money(Math.abs(value))}`,
-                              tone: (value ?? 0) >= 0 ? "up" : "down",
-                              detail: tab === "open" ? "Open position · net PnL if closed now" : `Closed · ${p.reason}`,
+                              // Real numbers of this position; the card lets people pick $ or % and the chips.
+                              headlines: [
+                                { id: "pnl", label: "PnL ($)", value: value == null ? "—" : `${value >= 0 ? "+" : "−"}$${money(Math.abs(value))}`, tone: (value ?? 0) >= 0 ? "up" : "down", detail: tab === "open" ? "Open position · net PnL if closed now" : `Closed · ${p.reason}` },
+                                ...(value != null && Number(p.margin) > 0 ? [{ id: "roi", label: "PnL (%)", value: `${value >= 0 ? "+" : "−"}${((Math.abs(value) / Number(p.margin)) * 100).toFixed(1)}%`, tone: value >= 0 ? "up" : "down", detail: tab === "open" ? "Open position · return on margin" : `Closed · return on margin` }] : []),
+                              ],
+                              chips: [
+                                { id: "lev", label: "Leverage", value: `${p.leverage}×` },
+                                { id: "margin", label: "Margin", value: `$${money(Number(p.margin))}` },
+                                { id: "entry", label: "Entry", value: `$${money(p.entry)}` },
+                                ...(tab === "open" ? (current == null ? [] : [{ id: "mark", label: "Mark", value: `$${money(current)}` }]) : [{ id: "exit", label: "Exit", value: `$${money(p.exit)}` }]),
+                              ],
+                              defaultChips: ["lev", "entry", tab === "open" ? "mark" : "exit"],
                             },
                           })
                         }

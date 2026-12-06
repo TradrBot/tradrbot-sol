@@ -992,6 +992,17 @@ html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-png { aspect-ratio
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-png img { width: 100%; height: 100%; display: block; }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-png span { display: inline-flex; gap: 8px; align-items: center; color: #a1a1aa; font: 500 13px Inter, ui-sans-serif, system-ui, sans-serif; }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .pm-modal-share { width: min(720px, calc(100vw - 32px)) !important; max-width: none !important; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-opts { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--theme-line); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-opts > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 12px; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-opts > div > span { color: var(--theme-muted); font: 500 13px Inter, ui-sans-serif, system-ui, sans-serif; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-opts > div > span small { display: block; font-size: 11px; opacity: .7; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-seg { display: flex; flex-wrap: wrap; gap: 6px; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-seg button { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--theme-line); background: transparent; color: var(--theme-secondary); font: 500 13px Inter, ui-sans-serif, system-ui, sans-serif; cursor: pointer; transition: border-color .15s, color .15s, background .15s; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-seg button:hover { color: var(--theme-text); border-color: var(--theme-line-strong); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-seg button[aria-pressed="true"] { background: var(--theme-text); color: var(--theme-bg, #0b0b0d); border-color: var(--theme-text); }
+@media (max-width: 560px) {
+  html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-share-opts > div { grid-template-columns: 1fr; gap: 6px; }
+}
 
 /* ---------------------------------------------------------------- tables (trade panel and app-wide .pm-table) */
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-panel-head { border-bottom: 1px solid var(--theme-line) !important; }
@@ -1999,12 +2010,6 @@ html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-funnel li { displa
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-funnel span { color: var(--theme-muted); }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-funnel b { display: block; height: 10px; min-width: 2px; border-radius: 999px; background: #f5c542; }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-funnel em { font-style: normal; text-align: right; font: 600 13px ui-monospace, 'JetBrains Mono', monospace; }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-bars { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 4px; align-items: end; height: 160px; margin-top: 8px; }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-day { display: flex; flex-direction: column-reverse; height: 100%; border-radius: 4px; background: var(--theme-raised); overflow: hidden; cursor: default; }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-day i { display: block; width: 100%; }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-axis { display: flex; justify-content: space-between; margin-top: 6px; color: var(--theme-muted); font: 600 11px ui-monospace, 'JetBrains Mono', monospace; }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; color: var(--theme-muted); font-size: 12.5px; }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-switches { list-style: none; margin: 0; padding: 0; }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-switches li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--theme-line); }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-switches b { display: block; font-size: 14.5px; }
@@ -2021,17 +2026,43 @@ html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-gate p { margin: 0
   html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-grid.is-2 { grid-template-columns: 1fr; }
   html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-sources li { grid-template-columns: 12px minmax(0, 1fr) 90px; }
   html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-share { display: none; }
-  html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-bars { gap: 2px; }
 }
 
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-chart-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--theme-raised); border: 1px solid var(--theme-line); flex-wrap: wrap; }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tabs button { height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--theme-muted); font: 600 12.5px Inter, ui-sans-serif, system-ui, sans-serif; cursor: pointer; }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tabs button[aria-selected="true"] { background: var(--theme-surface); color: var(--theme-text); box-shadow: 0 1px 0 var(--theme-line-strong); }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-total { margin: 16px 0 0; }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-total strong { font: 800 28px/1 Inter, ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-chart-head { align-items: center; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tabs { display: flex; gap: 20px; flex-wrap: wrap; border-bottom: 1px solid var(--theme-line); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tabs button { padding: 0 0 10px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--theme-muted); font: 500 13px Inter, ui-sans-serif, system-ui, sans-serif; cursor: pointer; transition: color .15s; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tabs button:hover { color: var(--theme-text); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tabs button[aria-selected="true"] { color: var(--theme-text); border-bottom-color: var(--theme-text); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-range { display: inline-flex; gap: 2px; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-range button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--theme-muted); font: 500 12px Inter, ui-sans-serif, system-ui, sans-serif; cursor: pointer; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-range button:hover { color: var(--theme-text); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-range button[aria-selected="true"] { background: var(--theme-raised); color: var(--theme-text); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-range button:disabled { opacity: .4; cursor: default; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-total { margin: 22px 0 0; display: flex; align-items: baseline; gap: 8px; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-total strong { font: 700 30px/1 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-total span { color: var(--theme-muted); font-size: 13px; }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-bars { grid-template-columns: none; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-plot { position: relative; height: 180px; margin-top: 20px; padding-right: 56px; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-yaxis { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-yaxis div { position: relative; height: 0; border-top: 1px dashed rgba(255,255,255,.07); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-yaxis div:last-child { border-top: 1px solid rgba(255,255,255,.14); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-yaxis span { position: absolute; right: 0; top: -7px; color: var(--theme-muted); font: 500 10.5px ui-monospace, 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-bars { position: relative; display: grid; gap: 3px; align-items: end; height: 100%; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-day { display: flex; flex-direction: column-reverse; height: 100%; padding: 0 1px; cursor: default; border-radius: 3px 3px 0 0; transition: opacity .12s, background .12s; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-day i { display: block; width: 100%; min-height: 2px; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-day i:last-child { border-radius: 2px 2px 0 0; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-day.is-hover { background: rgba(255,255,255,.04); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-day.is-dim { opacity: .45; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tip { position: absolute; top: 4px; z-index: 3; margin-left: 8px; pointer-events: none; display: flex; flex-direction: column; gap: 3px; min-width: 150px; padding: 10px 12px; border-radius: 8px; background: rgba(12,12,14,.96); border: 1px solid rgba(255,255,255,.1); white-space: nowrap; font: 500 12px Inter, ui-sans-serif, system-ui, sans-serif; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tip.is-left { margin-left: -8px; transform: translateX(-100%); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tip span { color: var(--theme-muted); font-size: 11.5px; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tip strong { font-size: 16px; font-weight: 700; color: var(--theme-text); font-variant-numeric: tabular-nums; margin-bottom: 2px; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tip em { font-style: normal; color: var(--theme-secondary); display: flex; align-items: center; gap: 7px; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tip em i { width: 7px; height: 7px; border-radius: 2px; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tip em b { margin-left: auto; padding-left: 14px; font-weight: 600; color: var(--theme-text); font-variant-numeric: tabular-nums; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-axis { display: flex; justify-content: space-between; margin-top: 8px; padding-right: 56px; color: var(--theme-muted); font: 500 10.5px ui-monospace, 'JetBrains Mono', monospace; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-legend { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; color: var(--theme-muted); font-size: 12px; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; vertical-align: 0; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-chart-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-how ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--theme-secondary); }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-how ul b { color: var(--theme-text); }
@@ -2204,3 +2235,13 @@ html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-liq-tiers .tb-pill { mar
 /* Connect chooser: mailing-list opt-in under the two ways in. */
 .pm-wallet-news{display:flex;align-items:center;gap:8px;cursor:pointer}
 .pm-wallet-news input{width:14px;height:14px;margin:0;accent-color:#5b82c4;flex:none}
+
+/* House: note under the pool chart. */
+.tb-por-note{margin:10px 4px 0;font-size:12px;color:var(--theme-muted,#8592a6)}
+@media (max-width: 800px) {
+  html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tabs { flex-wrap: nowrap; overflow-x: auto; gap: 16px; scrollbar-width: none; width: 100%; }
+  html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-tabs button { flex: none; }
+  html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-bars { gap: 1px; }
+  html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-day { padding: 0; }
+  html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-plot, html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-axis { padding-right: 48px; }
+}

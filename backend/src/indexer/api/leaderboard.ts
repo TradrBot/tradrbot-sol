@@ -208,6 +208,7 @@ export function leaderboardRoutes(app: App, o: { db: Db; store: Store; chain: Ch
         trades: r.trades,
         wins: r.wins,
         winRate: pct(winRateBps(r.wins, r.trades)),
+        won: usd(r.grossProfit),
         liquidations: r.liquidations,
         margin: usd(r.closedMargin),
         volume: usd(r.volume),
