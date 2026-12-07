@@ -34,6 +34,7 @@ import { createStore } from "./store.js";
 import { migrate, openDb, openIdentityDb } from "./db.js";
 import { startIngest } from "./ingest.js";
 import { createSeason } from "./season.js";
+import { tweetRoutes } from "./tweets.js";
 
 
 export async function startIndexer() {
@@ -97,6 +98,7 @@ export async function startIndexer() {
   feedRoutes(app, { db, chain });
   const auth = createAdminAuth();
   adminRoutes(app, { db, store, features, chain, auth });
+  tweetRoutes(app, { db, isAdmin: auth.who, onChange: () => season.forget() });
   identityRoutes(app, { db, identity: await openIdentityDb(), auth });
   agentRoutes(app, { db, rpc: conn.rpc, store, season, features, registrar });
 

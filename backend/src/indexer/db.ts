@@ -132,6 +132,13 @@ CREATE TABLE IF NOT EXISTS agent_decision (
   ok BOOLEAN NOT NULL DEFAULT true, error TEXT, cost DOUBLE PRECISION
 );
 CREATE INDEX IF NOT EXISTS agent_decision_key ON agent_decision (key, at DESC);
+CREATE TABLE IF NOT EXISTS tweet (
+  tweet_id TEXT PRIMARY KEY, wallet TEXT NOT NULL, handle TEXT NOT NULL, points BIGINT NOT NULL, voided BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tweet_wallet ON tweet (wallet, created_at DESC);
+CREATE INDEX IF NOT EXISTS tweet_handle ON tweet (handle);
+CREATE TABLE IF NOT EXISTS tweet_ban (handle TEXT PRIMARY KEY, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS feature (name TEXT PRIMARY KEY, "on" BOOLEAN NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS trade_credit (wallet TEXT PRIMARY KEY, free_trades INT NOT NULL DEFAULT 0, credits INT NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS agent_payment (
