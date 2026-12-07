@@ -115,6 +115,19 @@ export async function startRelayer() {
 
   const feed = marketPriceFeed({ onStatus: (s) => console.log(`[hermes] ${s}`) });
   const poster = await createPricePoster({ conn, secret, shard, prices: feed.store, log: (m) => console.log(`[oracle] ${m}`) });
+  // A fresh deployment has no price account yet, and the program refuses a trade against a missing one (that isn't a
+  // stale price, so the relay wouldn't refresh it): post one print per listed market once, in the background.
+  void (async () => {
+    for (const m of markets.values()) {
+      if (m.data.retired) continue;
+      const exists = (await rpc.getAccountInfo(m.priceAccount, { encoding: "base64" }).send()).value !== null;
+      if (exists) continue;
+      for (let i = 0; i < 30 && feed.store.latest(m.feedId) === undefined; i++) await new Promise((r) => setTimeout(r, 1000));
+      await poster(m.feedId, m.priceAccount, 0n, { latest: true })
+        .then(() => console.log(`[oracle] created the price account of market ${m.data.id}`))
+        .catch((e) => console.log(`[oracle] could not create the price account of market ${m.data.id}: ${safeError(e)}`));
+    }
+  })();
   const rent = new Map<number, Promise<bigint>>();
   const relay = createRelay({
     rpc,
