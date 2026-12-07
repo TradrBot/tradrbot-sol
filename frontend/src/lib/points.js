@@ -34,3 +34,8 @@ export const LIQUIDATION_POOL = {
 
 /** The tier that liquidated margin (USD, platform-wide) is in now; null once the pool is used up. */
 export const liquidationPoolTier = (liquidated) => LIQUIDATION_POOL.tiers.find((t) => liquidated < t.to) ?? null;
+
+/** Points the pool still has to give once `liquidated` (USD, platform-wide) is spent. */
+export function liquidationPoolLeft(liquidated) {
+  return LIQUIDATION_POOL.tiers.reduce((s, t) => s + Math.max(0, t.to - Math.max(t.from, liquidated)) * t.perUsd, 0);
+}

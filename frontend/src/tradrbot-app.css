@@ -2220,17 +2220,37 @@ html body.dream-exe.pd-base.hm-nocturne .pm-sheet .pm-deposit-split { padding: 1
 .tb-liq-notice button { grid-column: 2; grid-row: 1 / span 2; align-self: start; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent; color: var(--theme-muted); cursor: pointer; }
 .tb-liq-notice button:hover { background: var(--theme-line); color: var(--theme-text); }
 
-/* Points: liquidation pool progress and tiers. */
+/* Points: liquidation boost (open/closed, multiplier), the points left in the pool, the estimate and the tiers. */
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-liq-pool { position: relative; overflow: hidden; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-liq-pool.is-open { border-color: color-mix(in srgb, #f5c542 40%, var(--theme-line)); background: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, #f5c542 10%, transparent), transparent 60%), var(--theme-surface); }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-liq-pool p { margin: 0 0 14px; color: var(--theme-muted); line-height: 1.5; }
+.tb-liq-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.tb-liq-status { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--theme-line); border-radius: 999px; font: 600 12px/1 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--theme-text); }
+.tb-liq-status i { width: 8px; height: 8px; border-radius: 50%; background: var(--theme-muted); }
+.tb-liq-pool.is-open .tb-liq-status i { background: var(--theme-positive); box-shadow: 0 0 0 0 color-mix(in srgb, var(--theme-positive) 60%, transparent); animation: tb-liq-pulse 1.8s ease-out infinite; }
+@keyframes tb-liq-pulse { 70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.tb-liq-boost { padding: 6px 14px; border-radius: 999px; font: 800 22px/1 Inter, ui-sans-serif, system-ui, sans-serif; color: #2a1d00; background: radial-gradient(120% 140% at 50% 0%, #fff3c4 0%, #f5c542 45%, #d99a00 100%); }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-liq-pool .tb-liq-counter { display: grid; gap: 4px; margin: 0 0 8px; }
+.tb-liq-counter b { font: 800 clamp(40px, 7vw, 64px)/1 Inter, ui-sans-serif, system-ui, sans-serif; letter-spacing: -.02em; color: #f5c542; font-variant-numeric: tabular-nums; }
+html[data-theme="light"] .tb-liq-counter b { color: #b07d00; }
+.tb-liq-counter span { color: var(--theme-muted); font-size: 14px; }
+.tb-liq-sub b { color: var(--theme-text); }
 .tb-liq-bar { height: 10px; border-radius: 999px; background: var(--theme-line); overflow: hidden; }
-.tb-liq-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #c85c67, #f5c542); }
+.tb-liq-bar i { display: block; height: 100%; min-width: 4px; border-radius: inherit; background: linear-gradient(90deg, #d99a00, #f5c542); transition: width .6s ease; }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-liq-pool .tb-liq-progress { margin: 8px 0 16px; font-variant-numeric: tabular-nums; }
+.tb-liq-eta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 16px; }
+.tb-liq-eta div { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--theme-line); border-radius: 14px; background: var(--theme-raised); }
+.tb-liq-eta dt { color: var(--theme-muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.tb-liq-eta dd { margin: 0; font-size: 20px; font-weight: 700; color: var(--theme-text); }
+.tb-liq-eta small { color: var(--theme-muted); font-size: 12px; }
 .tb-liq-tiers { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
-.tb-liq-tiers li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--theme-line); color: var(--theme-muted); font-variant-numeric: tabular-nums; }
+.tb-liq-tiers li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--theme-line); color: var(--theme-muted); }
+.tb-liq-tiers li em { font-style: normal; font-weight: 700; color: var(--theme-text); }
 .tb-liq-tiers li b { margin-left: auto; color: var(--theme-text); }
 .tb-liq-tiers li.is-done { opacity: .5; text-decoration: line-through; }
 .tb-liq-tiers li.is-current { color: var(--theme-text); }
-html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-liq-tiers .tb-pill { margin: 0; }
+.tb-liq-tiers li.is-current em { color: #f5c542; }
+@media (max-width: 560px) { .tb-liq-eta { grid-template-columns: 1fr; } }
 
 /* Connect chooser: mailing-list opt-in under the two ways in. */
 .pm-wallet-news{display:flex;align-items:center;gap:8px;cursor:pointer}

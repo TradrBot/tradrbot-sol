@@ -38,7 +38,11 @@ export function pointsRoutes(app: App, o: { db: Db; chain: ChainReads; season: S
   });
 
   async function pool() {
-    const { rows } = await db.query(`SELECT liquidated_margin FROM protocol WHERE id = 1`);
+    const weekAgo = Math.floor(Date.now() / 1000) - 7 * 86_400;
+    const [{ rows }, week] = await Promise.all([
+      db.query(`SELECT liquidated_margin FROM protocol WHERE id = 1`),
+      db.query(`SELECT COALESCE(SUM(loss), 0) AS v FROM position WHERE status = 'liquidated' AND closed_at >= $1`, [weekAgo]),
+    ]);
     const s = liquidationPoolStatus(big(rows[0]?.liquidated_margin));
     return {
       liquidated: usd(s.liquidated),
@@ -46,6 +50,7 @@ export function pointsRoutes(app: App, o: { db: Db; chain: ChainReads; season: S
       progressBps: s.progressBps,
       pointsAwarded: s.pointsAwarded.toString(),
       pointsTotal: s.pointsTotal.toString(),
+      last7d: usd(big(week.rows[0]?.v)), // margin liquidated in the last 7 days: the pace behind the app's estimate
       tier: s.tier && { index: s.tier.index, perUsd: Number(s.tier.perUsd), from: usd(s.tier.from), to: usd(s.tier.to), left: usd(s.tier.left) },
     };
   }
