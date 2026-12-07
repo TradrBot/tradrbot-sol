@@ -1,0 +1,82 @@
+# TradrBot on Solana devnet, on the same VPS as the EVM networks but fully separate: its own checkout
+# (~/tradrbot-sol), Postgres, keys and ports. Every service listens on 127.0.0.1 (host network); HTTPS is the shared
+# edge Caddy, which proxies sol.<domain> here.
+#
+#   Ports: web 8280 · fair-oracle 8289 · prices 8290 · relayer 8291 · keepers 8292 · indexer 8296 · Postgres 5434
+#
+# Config: common.env (no secrets) + .env (POSTGRES_PASSWORD). Keypairs live in ./keys (chmod 600, never in git),
+# mounted read-only; each service is told only the one it signs with.
+#   cd deploy/devnet && docker build -f Dockerfile -t tradrbot-sol-backend ../.. && docker compose up -d
+name: tb-sol
+
+x-backend: &backend
+  image: tradrbot-sol-backend:latest
+  network_mode: host
+  restart: always
+  env_file: [common.env]
+  volumes: [./keys:/keys:ro]
+  logging:
+    driver: json-file
+    options: { max-size: "50m", max-file: "5" }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    network_mode: host
+    restart: always
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1", "-c", "port=5434"]
+    environment:
+      POSTGRES_USER: tradrbot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: tradrbot
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tradrbot -h 127.0.0.1 -p 5434"]
+      interval: 5s
+      retries: 20
+
+  fair-oracle:
+    <<: *backend
+    environment:
+      SERVICE: fair-oracle
+      ORACLE_SIGNER_KEYPAIR: /keys/oracle.json
+
+  prices:
+    <<: *backend
+    depends_on: [fair-oracle]
+    environment:
+      SERVICE: prices
+
+  relayer:
+    <<: *backend
+    depends_on: [prices]
+    environment:
+      SERVICE: relayer
+      RELAYER_KEYPAIR: /keys/relayer.json
+      FAUCET_KEYPAIR: /keys/relayer.json # devnet: the relayer is the test USDG mint authority
+
+  keepers:
+    <<: *backend
+    depends_on: [indexer]
+    environment:
+      SERVICE: keepers
+      KEEPER_KEYPAIR: /keys/keeper.json
+
+  indexer:
+    <<: *backend
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      SERVICE: indexer
+      DATABASE_URL: postgres://tradrbot:${POSTGRES_PASSWORD}@127.0.0.1:5434/tradrbot
+      AGENT_REGISTRAR_KEYPAIR: /keys/keeper.json
+
+  # The app: static files of frontend/dist, behind the edge Caddy.
+  web:
+    image: caddy:2-alpine
+    network_mode: host
+    restart: always
+    volumes: ["./web.Caddyfile:/etc/caddy/Caddyfile:ro", "../../frontend/dist:/app:ro"]
+
+volumes:
+  pgdata:
