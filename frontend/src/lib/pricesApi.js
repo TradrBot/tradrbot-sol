@@ -8,7 +8,7 @@ export { PRICES_URL };
 export const PRICES_WS_URL = PRICES_URL.replace(/^http/, "ws");
 
 // Front-end symbol ↔ market id in the contracts (instrumentId).
-export const MARKET_IDS = { "BTC-PERP": 0, "ETH-PERP": 1 };
+export const MARKET_IDS = { "BTC-PERP": 0, "ETH-PERP": 1, "SOL-PERP": 2 };
 // Markets priced around the clock (crypto). Equities are priced during market hours only.
 export const ALWAYS_PRICED_IDS = new Set([0, 1]);
 export const SYMBOLS = Object.fromEntries(Object.entries(MARKET_IDS).map(([s, id]) => [id, s]));

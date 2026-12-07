@@ -15,7 +15,7 @@ const LAUNCH = {
   fees: { winFeeBps: 200, lossFeeBps: 200, liqFeeBps: 200, holdFeeBpsPerDay: 24 },
   limits: { minDeposit: 10, minWithdraw: 10, activationFee: 1, deadbandDivisor: 50_000, escapeDelay: 86_400 },
   market: { maxLeverage: 1000, liqBufferBps: 5, maxConfBps: 20, maxNotional: 100_000, longOiCap: 250_000 },
-  impact: { baseRate: 0.1, rateMultiplier: 15_000, referenceNotional: 100_000, positionMultiplier: { "BTC-PERP": 814.598, "ETH-PERP": 483.979 } },
+  impact: { baseRate: 0.1, rateMultiplier: 15_000, referenceNotional: 100_000, positionMultiplier: { "BTC-PERP": 814.598, "ETH-PERP": 483.979, "SOL-PERP": 483.979 } },
 };
 // The same addresses the app signs against (tradrbotClient TRUSTED), so the docs always match the network in use.
 const CONTRACTS = [

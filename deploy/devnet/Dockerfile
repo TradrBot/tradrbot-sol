@@ -14,6 +14,8 @@ RUN cd backend && pnpm install --frozen-lockfile --prod=false
 
 COPY clients/js clients/js
 COPY backend backend
+# The program IDL (anchor build output) the backend decodes events with.
+COPY target/idl target/idl
 RUN chown -R node:node /app
 USER node
 WORKDIR /app/backend
