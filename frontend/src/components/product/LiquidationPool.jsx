@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { usePolledData } from "@/hooks/useBackendAccount";
 import { fetchLiquidationPool } from "@/lib/tradrbotApi";
 import { LIQUIDATION_POOL, fmtPoints, liquidationPoolLeft, liquidationPoolTier } from "@/lib/points";
@@ -32,6 +33,19 @@ export function LiquidationPoolLine() {
   return pool.tier
     ? <>Liquidated margin earns {fmtPoints(pool.tier.perUsd)} pts per $ from the liquidation pool ({usd(pool.liquidated)} of {usd(LIQUIDATION_POOL.cap)} so far).</>
     : <>The liquidation pool is complete: {usd(LIQUIDATION_POOL.cap)} of margin liquidated.</>;
+}
+
+/** Header chip while the boost is open: "x5 Liquidation boost", to the card on the points page. */
+export function LiquidationBoostChip() {
+  const pool = useLiquidationPool();
+  if (!pool?.tier) return null;
+  return (
+    <Link to="/points" hash="boost" className="tb-boost-chip" title={`Liquidation boost open: ${fmtPoints(pool.tier.perUsd)} pts per $ of margin liquidated`}>
+      <i aria-hidden="true" />
+      <strong>{boostOf(pool.tier)}</strong>
+      <span>Liquidation boost</span>
+    </Link>
+  );
 }
 
 /** Counts from the last shown value to `value` (down when someone is liquidated). */
@@ -69,7 +83,7 @@ export default function LiquidationPool() {
   const poolEnds = pool?.tier && pool.perDay > 0 ? inTime((LIQUIDATION_POOL.cap - pool.liquidated) / pool.perDay) : null;
   const next = pool?.tier && LIQUIDATION_POOL.tiers[LIQUIDATION_POOL.tiers.indexOf(pool.tier) + 1];
   return (
-    <section className={`tb-card tb-liq-pool${open ? " is-open" : ""}`} aria-label="Liquidation boost">
+    <section id="boost" className={`tb-card tb-liq-pool${open ? " is-open" : ""}`} aria-label="Liquidation boost">
       <div className="tb-liq-head">
         <span className="tb-liq-status"><i aria-hidden="true" />Liquidation boost {open ? "open" : "closed"}</span>
         {pool?.tier && <b className="tb-liq-boost" title={`${fmtPoints(pool.tier.perUsd)} pts per $ of margin liquidated`}>{boostOf(pool.tier)}</b>}

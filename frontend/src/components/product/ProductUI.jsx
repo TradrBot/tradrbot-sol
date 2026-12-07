@@ -7,7 +7,7 @@ import { PointsBurst, PointsChip } from "./Points";
 import { InviteAccept, InviteButton, InviteSheet } from "./Referrals";
 import Onboarding, { restartTour } from "./Onboarding";
 import BonusWatcher from "./BonusWatcher";
-import { LiquidationPoolLine } from "./LiquidationPool";
+import { LiquidationBoostChip, LiquidationPoolLine } from "./LiquidationPool";
 import { Link, useLocation } from "@tanstack/react-router";
 import {
   X,
@@ -166,6 +166,7 @@ export function Header() {
         ))}
       </nav>
       <div className="pd-header-actions">
+        <LiquidationBoostChip />
         {features.referrals && <InviteButton onOpen={() => (walletConnected ? setInviteOpen(true) : setModal({ type: "wallet" }))} />}
         {walletConnected && <PointsChip total={account.points ?? 0} />}
         {/* Not connected, there is one thing to do: connect. Deposit shows up after; withdraw and the theme live in the menu. */}

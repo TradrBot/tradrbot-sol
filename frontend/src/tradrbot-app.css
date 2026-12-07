@@ -2265,3 +2265,17 @@ html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-liq-pool .tb-liq-progres
   html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-day { padding: 0; }
   html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-plot, html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-admin-axis { padding-right: 48px; }
 }
+
+/* Header: "x5 Liquidation boost" chip while the boost is open (LiquidationPool.jsx). */
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-boost-chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 999px; text-decoration: none; white-space: nowrap;
+  color: var(--theme-text); background: color-mix(in srgb, var(--theme-negative) 12%, var(--theme-surface)); border: 1px solid color-mix(in srgb, var(--theme-negative) 45%, var(--theme-line));
+  font: 600 13px/1 Inter, ui-sans-serif, system-ui, sans-serif;
+}
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-boost-chip:hover { background: color-mix(in srgb, var(--theme-negative) 20%, var(--theme-surface)); }
+.tb-boost-chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--theme-negative); animation: tb-boost-pulse 1.6s ease-out infinite; }
+@keyframes tb-boost-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--theme-negative) 70%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-boost-chip strong { font-weight: 800; color: #f5c542; }
+html[data-theme="light"] body.dream-exe.pd-base.hm-nocturne .tb-boost-chip strong { color: #b07d00; }
+html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-boost-chip span { color: var(--theme-text); }
+@media (max-width: 1100px) { html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-boost-chip span { display: none; } }
