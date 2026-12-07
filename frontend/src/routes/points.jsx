@@ -65,7 +65,7 @@ export default function Points() {
         </div>
       </section>
 
-
+      <LiquidationPool />
 
       <section className="tb-card" id="post" aria-label="Post on X">
         <h2>Post on X · 250 pts</h2>
@@ -78,8 +78,6 @@ export default function Points() {
       </section>}
 
 
-
-      <LiquidationPool />
 
       <section className="tb-card">
         <h2>How to earn points</h2>
