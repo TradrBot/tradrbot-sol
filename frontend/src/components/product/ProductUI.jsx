@@ -41,7 +41,7 @@ import { ThemeToggle } from '@/components/dream/ThemeProvider';
 import SoundToggle from './SoundToggle';
 import { claimUsername, fetchPoints, fetchProfile, fetchProfileByUsername } from "@/lib/tradrbotApi";
 import { connectWallet, watchWallets } from "@/lib/wallets";
-import { loginWithEmail, PRIVY_APP_ID } from "@/lib/emailLogin";
+import { loginWithEmailCode, loginWithGoogle, PRIVY_APP_ID, sendEmailCode } from "@/lib/emailLogin";
 import { acceptCall, pendingCall } from "@/lib/calls";
 import { API_URL, CLUSTER, NETWORK_NAME, TESTNET, claimTestUsdg } from "@/lib/backend";
 // Wallet and social in-app browsers: no file downloads there.
@@ -662,24 +662,60 @@ function Modal({ value, close }) {
     const scanned = setTimeout(() => setWalletsScanned(true), 250);
     return () => { clearTimeout(scanned); stop(); };
   }, [value.type]);
-  const connectEmail = async () => {
+  // Email sign-in is typed in this sheet (address → 6-digit code), not in Privy's window: Privy's window is not in the
+  // browser's top layer, so it opened under this modal <dialog> and could not be used.
+  const [emailStep, setEmailStep] = useState(null);
+  const [emailAddress, setEmailAddress] = useState("");
+  const [emailCode, setEmailCode] = useState("");
+  useEffect(() => setEmailStep(null), [value.type]); // each time the sheet opens, start from the two options
+  const signInError = (reason, fallback) => reason?.message || fallback;
+  const signedInWith = async (getSession) => {
+    await account.connect(await getSession());
+    notify("Signed in. Your TradrBot wallet is ready.");
+  };
+  const sendCode = async (e) => {
+    e?.preventDefault();
     setError("");
+    const email = emailAddress.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError("Type a valid email address.");
     setBusy(true);
     setConnecting("email");
-    // Privy's own login window is not in the top layer: while this modal <dialog> is open it sits underneath and the
-    // page around the dialog is inert, so the code field could not be typed in. Step aside until Privy is done.
-    const sheet = ref.current;
-    sheet?.close();
     try {
-      await account.connect(await loginWithEmail({ marketing: news }));
-      notify("Signed in. Your TradrBot wallet is ready.");
-      close();
+      await sendEmailCode(email);
+      setEmailCode("");
+      setEmailStep("code");
     } catch (reason) {
-      if (sheet?.isConnected && !sheet.open) sheet.showModal();
-      if (reason?.code !== 4001) setError(reason?.message || "Could not sign in. Try again.");
+      setError(signInError(reason, "Could not send the code. Try again."));
     } finally {
       setBusy(false);
       setConnecting(null);
+    }
+  };
+  const verifyCode = async (e) => {
+    e?.preventDefault();
+    setError("");
+    const code = emailCode.trim();
+    if (!/^\d{6}$/.test(code)) return setError("Type the 6-digit code from the email.");
+    setBusy(true);
+    setConnecting("email");
+    try {
+      await signedInWith(() => loginWithEmailCode(code, { marketing: news }));
+      close();
+    } catch (reason) {
+      setError(signInError(reason, "Could not sign in. Try again."));
+    } finally {
+      setBusy(false);
+      setConnecting(null);
+    }
+  };
+  // Google opens Privy's own window: close this sheet first, or it would sit on top of it.
+  const connectGoogle = async () => {
+    setError("");
+    close();
+    try {
+      await signedInWith(() => loginWithGoogle({ marketing: news }));
+    } catch (reason) {
+      if (reason?.code !== 4001) notify(signInError(reason, "Could not sign in with Google. Try again."));
     }
   };
   const connectTo = async (wallet) => {
@@ -942,13 +978,43 @@ function Modal({ value, close }) {
               <h3>Hey, I&apos;m TradrBot</h3>
               <p>Sign in to go long or short on BTC, ETH and SOL, up to 1000×.</p>
             </div>
-            <button type="button" onClick={connectEmail} disabled={busy} aria-busy={connecting === "email"}>
-              <span className="pm-wallet-fallback"><Mail size={16}/></span>
-              <strong>Email or Google</strong>
-              {connecting === "email"
-                ? <small><Loader2 size={13} className="pm-wallet-spin" /> Check your inbox</small>
-                : <ChevronRight size={16} className="pm-wallet-go" />}
-            </button>
+            {!emailStep ? (
+              <button type="button" className="tb-connect-primary" onClick={() => { setError(""); setEmailStep("email"); }} disabled={busy}>
+                <span className="pm-wallet-fallback"><Mail size={16}/></span>
+                <strong>Email or Google</strong>
+                <ChevronRight size={16} className="pm-wallet-go" />
+              </button>
+            ) : (
+              <div className="tb-connect-email">
+                {emailStep === "email" ? (
+                  <form onSubmit={sendCode}>
+                    <input type="email" autoComplete="email" inputMode="email" placeholder="you@email.com" autoFocus
+                      value={emailAddress} onChange={(e) => setEmailAddress(e.target.value)} aria-label="Email address" disabled={busy} />
+                    <button type="submit" className="tb-connect-go" disabled={busy || !emailAddress.trim()}>
+                      {connecting === "email" ? <Loader2 size={15} className="pm-wallet-spin" /> : "Continue"}
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={verifyCode}>
+                    <p className="tb-connect-sent">We sent a 6-digit code to <strong>{emailAddress.trim()}</strong>.</p>
+                    <input type="text" autoComplete="one-time-code" inputMode="numeric" maxLength={6} placeholder="123456" autoFocus
+                      value={emailCode} onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, ""))} aria-label="Code from the email" disabled={busy} className="tb-connect-code" />
+                    <button type="submit" className="tb-connect-go" disabled={busy || emailCode.length !== 6}>
+                      {connecting === "email" ? <Loader2 size={15} className="pm-wallet-spin" /> : "Sign in"}
+                    </button>
+                    <button type="button" className="tb-connect-link" onClick={() => { setError(""); setEmailStep("email"); }} disabled={busy}>Use another email</button>
+                  </form>
+                )}
+                {emailStep === "email" && <>
+                  <div className="tb-connect-or"><span>or</span></div>
+                  <button type="button" className="tb-connect-google" onClick={connectGoogle} disabled={busy}>
+                    <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+                    Continue with Google
+                  </button>
+                </>}
+                {error && <p className="tb-connect-error" role="alert">{error}</p>}
+              </div>
+            )}
             <button type="button" onClick={() => setModal({ type: "wallet", direct: true })} disabled={busy}>
               <span className="pm-wallet-fallback"><Wallet size={16}/></span>
               <strong>Wallet</strong>
@@ -977,6 +1043,10 @@ function Modal({ value, close }) {
                   </button>
                 );
               })}
+              {/* MetaMask's Solana account simulates on Mainnet whatever the app asks for, so on Devnet every transaction fails. */}
+              {CLUSTER !== "mainnet-beta" && wallets.some((w) => /metamask/i.test(w.name)) && (
+                <p className="pm-wallet-note pm-wallet-warn">MetaMask signs Solana transactions on Mainnet only, so it can&apos;t trade on {NETWORK_NAME}. Use Phantom or Solflare set to Devnet, or sign in with email.</p>
+              )}
               <p className="pm-wallet-note">TradrBot never sees your keys. Trades are signed in your wallet, on {NETWORK_NAME}.</p>
               <p className="pm-wallet-note pm-wallet-terms">By connecting a wallet you agree to the <Link to="/terms" onClick={close}>Terms of Use</Link> and confirm you are not in the US, Canada, the UK or a sanctioned region.</p>
             </> : walletsScanned ? (IS_MOBILE ? <>
@@ -1193,7 +1263,7 @@ function Modal({ value, close }) {
             </div>
           </>
         )}
-        {error && value.type !== "username" && (
+        {error && value.type !== "username" && !(value.type === "connect" && emailStep) && (
           <p role="alert" className="pm-error">
             {error}
           </p>

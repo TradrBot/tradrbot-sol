@@ -2290,3 +2290,24 @@ html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-boost-chip span { color:
 @keyframes tb-connect-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 @keyframes tb-connect-glow{0%,100%{opacity:.75;transform:scale(1)}50%{opacity:1;transform:scale(1.06)}}
 @media (prefers-reduced-motion:reduce){.pm-modal-wallet .tb-connect-bot,.pm-modal-wallet .tb-connect-bot::before{animation:none}}
+html body.dream-exe.pd-base.hm-nocturne .pm-modal-wallet .tb-connect>button.tb-connect-primary{background:var(--w-row)!important;box-shadow:inset 0 0 0 1px var(--w-line)}
+html body.dream-exe.pd-base.hm-nocturne .pm-modal-wallet .tb-connect>button.tb-connect-primary:hover:not(:disabled){background:var(--w-row-hover)!important}
+.pm-modal-wallet .tb-connect>button .pm-wallet-go{opacity:.6}
+.pm-modal-wallet .tb-connect .pm-wallet-news{display:flex;align-items:center;gap:8px;margin-top:14px!important}
+/* Email typed in the sheet (Privy headless): address → code, and Google. */
+.pm-modal-wallet .tb-connect-email{display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--w-row);box-shadow:inset 0 0 0 1px var(--w-line)}
+.pm-modal-wallet .tb-connect-email form{display:grid;grid-template-columns:1fr auto;gap:8px}
+.pm-modal-wallet .tb-connect-email input{min-width:0;height:42px;padding:0 12px;border-radius:10px;border:1px solid var(--w-line);background:var(--w-bg);color:var(--w-text);font-size:15px;outline:none}
+.pm-modal-wallet .tb-connect-email input:focus{border-color:#7ca0ff;box-shadow:0 0 0 3px rgba(124,160,255,.18)}
+.pm-modal-wallet .tb-connect-email .tb-connect-code{letter-spacing:.4em;font-family:"Geist Mono",monospace;text-align:center}
+.pm-modal-wallet .tb-connect-go{height:42px;min-width:96px;padding:0 16px;border:0;border-radius:10px;background:var(--w-text);color:var(--w-bg);font-weight:600;font-size:14px;cursor:pointer;display:grid;place-items:center}
+.pm-modal-wallet .tb-connect-go:disabled{opacity:.45;cursor:default}
+.pm-modal-wallet .tb-connect-sent{grid-column:1/-1;margin:0 0 2px;font-size:13px;color:var(--w-muted)}
+.pm-modal-wallet .tb-connect-sent strong{color:var(--w-text);font-weight:600}
+.pm-modal-wallet .tb-connect-link{grid-column:1/-1;justify-self:start;padding:2px 0;border:0;background:none;color:var(--w-muted);font-size:12px;text-decoration:underline;cursor:pointer}
+.pm-modal-wallet .tb-connect-or{display:flex;align-items:center;gap:10px;color:var(--w-muted);font-size:12px}
+.pm-modal-wallet .tb-connect-or::before,.pm-modal-wallet .tb-connect-or::after{content:"";flex:1;height:1px;background:var(--w-line)}
+.pm-modal-wallet .tb-connect-google{display:flex;align-items:center;justify-content:center;gap:10px;height:42px;border-radius:10px;border:1px solid var(--w-line);background:var(--w-bg);color:var(--w-text);font-size:14px;font-weight:550;cursor:pointer}
+.pm-modal-wallet .tb-connect-google:hover:not(:disabled){background:var(--w-row-hover)}
+.pm-modal-wallet .tb-connect-error{margin:0;font-size:12px;color:#ec4a62}
+.pm-modal .pm-wallet-note.pm-wallet-warn{color:#f0b35a}
