@@ -2279,3 +2279,14 @@ html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-boost-chip strong { font
 html[data-theme="light"] body.dream-exe.pd-base.hm-nocturne .tb-boost-chip strong { color: #b07d00; }
 html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-boost-chip span { color: var(--theme-text); }
 @media (max-width: 1100px) { html[data-theme] body.dream-exe.pd-base.hm-nocturne .tb-boost-chip span { display: none; } }
+
+/* ---------------------------------------------------------------- connect: TradrBot says hi */
+.pm-modal-wallet .tb-connect-hero{display:grid;justify-items:center;gap:6px;padding:4px 12px 18px;text-align:center}
+.pm-modal-wallet .tb-connect-bot{position:relative;width:84px;height:84px;display:grid;place-items:center;margin-bottom:6px;animation:tb-connect-float 4s ease-in-out infinite}
+.pm-modal-wallet .tb-connect-bot::before{content:"";position:absolute;inset:-18px;border-radius:50%;background:radial-gradient(circle,rgba(124,160,255,.32) 0%,rgba(124,160,255,.10) 45%,transparent 70%);filter:blur(2px);animation:tb-connect-glow 4s ease-in-out infinite}
+.pm-modal-wallet .tb-connect-bot img{position:relative;width:72px;height:72px;filter:drop-shadow(0 10px 18px rgba(0,0,0,.35))}
+.pm-modal-wallet .tb-connect-hero h3{margin:0;font-size:19px;font-weight:650;letter-spacing:-.02em;color:var(--w-text)}
+.pm-modal-wallet .tb-connect-hero p{margin:0;max-width:280px;font-size:13px;line-height:1.5;color:var(--w-muted)}
+@keyframes tb-connect-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes tb-connect-glow{0%,100%{opacity:.75;transform:scale(1)}50%{opacity:1;transform:scale(1.06)}}
+@media (prefers-reduced-motion:reduce){.pm-modal-wallet .tb-connect-bot,.pm-modal-wallet .tb-connect-bot::before{animation:none}}

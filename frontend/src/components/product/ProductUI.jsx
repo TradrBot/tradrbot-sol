@@ -936,7 +936,12 @@ function Modal({ value, close }) {
           </div>
         )}
         {value.type === "connect" && (
-          <div className="pm-wallet-list">
+          <div className="pm-wallet-list tb-connect">
+            <div className="tb-connect-hero">
+              <div className="tb-connect-bot" aria-hidden="true"><img src="/brand/tradrbot-128.png" alt="" width="72" height="72" /></div>
+              <h3>Hey, I&apos;m TradrBot</h3>
+              <p>Sign in to go long or short on BTC, ETH and SOL, up to 1000×.</p>
+            </div>
             <button type="button" onClick={connectEmail} disabled={busy} aria-busy={connecting === "email"}>
               <span className="pm-wallet-fallback"><Mail size={16}/></span>
               <strong>Email or Google</strong>
