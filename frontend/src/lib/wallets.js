@@ -19,14 +19,6 @@ function chainFor(wallet, account) {
   return [WALLET_CHAIN, CAIP_CHAIN].find((c) => c && listed.includes(c)) ?? WALLET_CHAIN;
 }
 
-/** MetaMask without our cluster turned on would sign on Mainnet: say how to turn it on instead. */
-function checkCluster(wallet, account) {
-  if (CLUSTER === "mainnet-beta" || !/metamask/i.test(wallet.name)) return;
-  const listed = [...(account.chains ?? []), ...(wallet.chains ?? [])];
-  if (listed.length && ![WALLET_CHAIN, CAIP_CHAIN].some((c) => listed.includes(c))) {
-    throw new Error("MetaMask is on Solana Mainnet. Turn on Settings → Advanced → Show test networks, pick Solana Devnet, then try again.");
-  }
-}
 const CONNECT = "standard:connect";
 const SIGN_TRANSACTION = "solana:signTransaction";
 const SIGN_MESSAGE = "solana:signMessage";
@@ -35,7 +27,11 @@ const isSolanaWallet = (wallet) =>
   [CONNECT, SIGN_TRANSACTION, SIGN_MESSAGE].every((feature) => feature in wallet.features) && wallet.chains.some((chain) => chain.startsWith("solana:"));
 
 // Privy's email wallet signs in through "Email or Google", not from this list.
-export const listWallets = () => getWallets().get().filter((wallet) => isSolanaWallet(wallet) && !wallet.isPrivyWallet);
+// MetaMask signs Solana transactions on whatever network the user picked in MetaMask (it ignores the chain we ask
+// for, and Solana wallets have no "switch network" request), so off Mainnet it is left out of the list.
+const unsupported = (wallet) => CLUSTER !== "mainnet-beta" && /metamask/i.test(wallet.name);
+
+export const listWallets = () => getWallets().get().filter((wallet) => isSolanaWallet(wallet) && !wallet.isPrivyWallet && !unsupported(wallet));
 
 /** Calls `onChange` with the Solana wallets now and whenever one registers or goes away. Returns a stop function. */
 export function watchWallets(onChange) {
@@ -56,7 +52,6 @@ function walletSigner(wallet, account) {
   return Object.freeze({
     address: address(account.address),
     async modifyAndSignTransactions(transactions) {
-      checkCluster(wallet, account);
       const chain = chainFor(wallet, account);
       const signed = await wallet.features[SIGN_TRANSACTION].signTransaction(
         ...transactions.map((transaction) => ({ account, chain, transaction: encoder.encode(transaction) })),
