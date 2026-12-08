@@ -1045,7 +1045,7 @@ function Modal({ value, close }) {
               })}
               {/* MetaMask's Solana account simulates on Mainnet whatever the app asks for, so on Devnet every transaction fails. */}
               {CLUSTER !== "mainnet-beta" && wallets.some((w) => /metamask/i.test(w.name)) && (
-                <p className="pm-wallet-note pm-wallet-warn">MetaMask signs Solana transactions on Mainnet only, so it can&apos;t trade on {NETWORK_NAME}. Use Phantom or Solflare set to Devnet, or sign in with email.</p>
+                <p className="pm-wallet-note pm-wallet-warn">MetaMask: turn on Settings → Advanced → Show test networks and pick Solana Devnet first, or it signs on Mainnet and every trade fails. Phantom or Solflare on Devnet also work.</p>
               )}
               <p className="pm-wallet-note">TradrBot never sees your keys. Trades are signed in your wallet, on {NETWORK_NAME}.</p>
               <p className="pm-wallet-note pm-wallet-terms">By connecting a wallet you agree to the <Link to="/terms" onClick={close}>Terms of Use</Link> and confirm you are not in the US, Canada, the UK or a sanctioned region.</p>

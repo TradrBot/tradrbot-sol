@@ -5,6 +5,28 @@ import { address, getBase58Decoder, getTransactionDecoder, getTransactionEncoder
 import { CLUSTER } from "./backend.js";
 
 export const WALLET_CHAIN = `solana:${CLUSTER === "mainnet-beta" ? "mainnet" : CLUSTER}`;
+// The same cluster as a CAIP-2 id (genesis hash): MetaMask names Solana chains this way and does not know
+// "solana:devnet", so asked with that name it signs and simulates on Mainnet.
+const CAIP_CHAIN = {
+  "mainnet-beta": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  devnet: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+  testnet: "solana:4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z",
+}[CLUSTER];
+
+/** The id this wallet uses for our cluster: the one it lists (on the account, else the wallet), else the standard name. */
+function chainFor(wallet, account) {
+  const listed = [...(account.chains ?? []), ...(wallet.chains ?? [])];
+  return [WALLET_CHAIN, CAIP_CHAIN].find((c) => c && listed.includes(c)) ?? WALLET_CHAIN;
+}
+
+/** MetaMask without our cluster turned on would sign on Mainnet: say how to turn it on instead. */
+function checkCluster(wallet, account) {
+  if (CLUSTER === "mainnet-beta" || !/metamask/i.test(wallet.name)) return;
+  const listed = [...(account.chains ?? []), ...(wallet.chains ?? [])];
+  if (listed.length && ![WALLET_CHAIN, CAIP_CHAIN].some((c) => listed.includes(c))) {
+    throw new Error("MetaMask is on Solana Mainnet. Turn on Settings → Advanced → Show test networks, pick Solana Devnet, then try again.");
+  }
+}
 const CONNECT = "standard:connect";
 const SIGN_TRANSACTION = "solana:signTransaction";
 const SIGN_MESSAGE = "solana:signMessage";
@@ -34,8 +56,10 @@ function walletSigner(wallet, account) {
   return Object.freeze({
     address: address(account.address),
     async modifyAndSignTransactions(transactions) {
+      checkCluster(wallet, account);
+      const chain = chainFor(wallet, account);
       const signed = await wallet.features[SIGN_TRANSACTION].signTransaction(
-        ...transactions.map((transaction) => ({ account, chain: WALLET_CHAIN, transaction: encoder.encode(transaction) })),
+        ...transactions.map((transaction) => ({ account, chain, transaction: encoder.encode(transaction) })),
       );
       return signed.map(({ signedTransaction }, i) => Object.freeze({ ...decoder.decode(signedTransaction), lifetimeConstraint: transactions[i].lifetimeConstraint }));
     },
