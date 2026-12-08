@@ -1,4 +1,4 @@
-import { API_URL, CLUSTER, PRICES_URL, RELAYER_URL, RPC_URL, requestJson } from "./backend.js";
+import { API_URL, CLUSTER, PRICES_URL, RELAYER_URL, PUBLIC_RPC_URL, requestJson } from "./backend.js";
 import { authorizeSessionKey, createSessionKey, revokeSessionKey, secretKeyOf, withdraw } from "./tradrbotClient.js";
 
 // AI agents: an agent key is an ordinary session key (open and close trades, never withdraw) that the wallet also
@@ -56,7 +56,7 @@ export function agentSetup({ privateKey, wallet }) {
   const env = {
     TRADRBOT_AGENT_KEY: privateKey,
     TRADRBOT_WALLET: wallet,
-    TRADRBOT_RPC_URL: RPC_URL,
+    TRADRBOT_RPC_URL: PUBLIC_RPC_URL,
     TRADRBOT_RELAYER_URL: RELAYER_URL,
     TRADRBOT_API_URL: API_URL,
     TRADRBOT_PRICES_URL: PRICES_URL,

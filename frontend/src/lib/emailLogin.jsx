@@ -2,7 +2,7 @@
 // installing anything. Privy's wallet is a Wallet Standard wallet, so it goes through the same `session()` as
 // Phantom: the relayer pays the fees, the wallet only signs. Loaded on the first "Email or Google". Off without
 // VITE_PRIVY_APP_ID.
-import { RPC_URL } from "./backend.js";
+import { PUBLIC_RPC_URL } from "./backend.js";
 import { sendPrivyIdentity } from "./calls.js";
 import { session, WALLET_CHAIN } from "./wallets.js";
 
@@ -107,7 +107,7 @@ function mount() {
       return null;
     }
 
-    const ws = RPC_URL.replace(/^http/, "ws");
+    const ws = PUBLIC_RPC_URL.replace(/^http/, "ws");
     const host = document.createElement("div");
     host.id = "tb-privy";
     document.body.appendChild(host);
@@ -119,7 +119,7 @@ function mount() {
           appearance: { theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light", accentColor: "#5b82c4", logo: `${window.location.origin}/brand/tradrbot-128.png`, landingHeader: "Sign in to TradrBot", walletChainType: "solana-only" },
           // No Privy pop-ups for signing: they would open behind the app's own dialogs (the app shows what is signed).
           embeddedWallets: { ethereum: { createOnLogin: "off" }, solana: { createOnLogin: "all-users" }, showWalletUIs: false },
-          solana: { rpcs: { [WALLET_CHAIN]: { rpc: kit.createSolanaRpc(RPC_URL), rpcSubscriptions: kit.createSolanaRpcSubscriptions(ws) } } },
+          solana: { rpcs: { [WALLET_CHAIN]: { rpc: kit.createSolanaRpc(PUBLIC_RPC_URL), rpcSubscriptions: kit.createSolanaRpcSubscriptions(ws) } } },
         },
       }, h(Bridge)),
     );

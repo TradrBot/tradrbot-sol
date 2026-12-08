@@ -13,7 +13,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { getBase64Encoder, type Address } from "@solana/kit";
 import { fetchMaybeUserAccount, findUserAccountPda, getHeartbeatInstructionAsync, type Market } from "@tradrbot/solana-client";
 
-import { cluster, envNumber, marketInfo, programId } from "../shared/config.js";
+import { cluster, env, envNumber, marketInfo, programId } from "../shared/config.js";
 import { clientIp, fail, json, RateLimiter, readBody } from "../shared/http.js";
 import { installProcessHandlers, safeError, startDeadManPing } from "../shared/process.js";
 import { createPricePoster } from "../shared/price-poster.js";
@@ -90,7 +90,33 @@ export async function startRelayer() {
   const walletLamports = new DailyBudget(BigInt(envNumber("RELAYER_WALLET_LAMPORTS_PER_DAY", 5_000_000)));
   const globalLamports = new DailyBudget(BigInt(envNumber("RELAYER_LAMPORTS_PER_DAY", 2_000_000_000)));
   const wastedPosts = new RateLimiter(envNumber("RELAYER_WASTED_POSTS_BURST", 5), envNumber("RELAYER_WASTED_POSTS_PER_HOUR", 5) / 3600);
-  const reject = (code: string, message: string): never => {
+  // POST /rpc: the app's reads go through our RPC (the browser can't hold its key). Read methods only, a single call
+  // or a small batch, its own per-IP limit, so it can't be used to send transactions or as a free RPC at scale.
+  const rpcUpstream = env("RPC_URL", "http://127.0.0.1:8899");
+  const rpcLimiter = new RateLimiter(envNumber("RPC_PROXY_IP_BURST", 60), envNumber("RPC_PROXY_IP_PER_SECOND", 15));
+  const RPC_READS = new Set([
+    "getAccountInfo", "getMultipleAccounts", "getBalance", "getTokenAccountBalance", "getTokenAccountsByOwner",
+    "getLatestBlockhash", "getSlot", "getBlockHeight", "getBlockTime", "getEpochInfo", "getSignatureStatuses",
+    "getMinimumBalanceForRentExemption", "getFeeForMessage", "isBlockhashValid", "getHealth", "getVersion", "getGenesisHash",
+  ]);
+  async function proxyRpc(req: IncomingMessage, res: ServerResponse) {
+    if (!rpcLimiter.allow(clientIp(req))) return rejected(res, 429, "RateLimited", "too many requests from this IP");
+    let body: unknown;
+    try { body = JSON.parse(await readBody(req, 16_384)); } catch { return fail(res, 400, "BadRequest", "invalid JSON"); }
+    const calls = Array.isArray(body) ? body : [body];
+    if (!calls.length || calls.length > 20 || !calls.every((c) => c && typeof c === "object" && RPC_READS.has((c as { method?: string }).method ?? ""))) {
+      return fail(res, 400, "MethodNotAllowed", "only read methods");
+    }
+    try {
+      const upstream = await fetch(rpcUpstream, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
+      res.writeHead(upstream.status, { "content-type": "application/json", "access-control-allow-origin": "*" });
+      res.end(await upstream.text());
+    } catch (e) {
+      console.error(`[rpc] ${safeError(e)}`);
+      return fail(res, 502, "Upstream", "rpc unavailable");
+    }
+  }
+  const reject =(code: string, message: string): never => {
     throw new Rejected(code, message);
   };
 
@@ -279,8 +305,9 @@ export async function startRelayer() {
 
   async function route(req: IncomingMessage, res: ServerResponse) {
     if (req.method === "OPTIONS") return json(res, 204, null);
-    if (!ipLimiter.allow(clientIp(req))) return rejected(res, 429, "RateLimited", "too many requests from this IP");
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (req.method === "POST" && path === "/rpc") return proxyRpc(req, res); // its own limit: reads must not eat /tx's
+    if (!ipLimiter.allow(clientIp(req))) return rejected(res, 429, "RateLimited", "too many requests from this IP");
     if (req.method === "POST" && path === "/tx") return submit(req, res);
     if (req.method === "GET" && path === "/config") return json(res, 200, publicConfig());
     if (req.method === "GET" && path === "/health") {
