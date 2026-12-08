@@ -47,6 +47,7 @@ const FEED_LABELS = {
   stale: ["STALE", "No new price for over 5 seconds. Trading is paused for this market"],
   wide: ["WIDE", "Pyth confidence is above 10 bps. Opening positions is paused"],
   offline: ["OFFLINE", "Price service unreachable. Reconnecting"],
+  connecting: ["", "Connecting to live prices"],
   unlisted: ["UNLISTED", "Live price available, but this market is not listed for trading"],
   preview: ["PREVIEW", "Preview market · Pyth price, not tradable"],
   pending: ["SOON", "Preview market · price feed coming soon, not tradable"],

@@ -87,7 +87,7 @@ export function TradingSessionProvider({ children }) {
   const marketStatus = Object.fromEntries(
     markets.map((m) => {
       const quote = live.quotes[m.symbol];
-      if (!live.connected) return [m.symbol, "offline"];
+      if (!live.connected) return [m.symbol, live.opened ? "offline" : "connecting"];
       // Equities (SPY, TSLA): closed outside market hours; a preview until listed; no quote until Pyth gives us the feed.
       if (!quote) return [m.symbol, m.closed ? "pending" : "offline"];
       if (quote.marketOpen === false) return [m.symbol, "closed"];

@@ -8,6 +8,8 @@ const PREVIEW_STALE_SECONDS = 120;
 export function useLivePrices() {
   const [quotes, setQuotes] = useState({});
   const [connected, setConnected] = useState(false);
+  // False until the first connection opens: before that the feed is connecting, not offline.
+  const [opened, setOpened] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -18,7 +20,7 @@ export function useLivePrices() {
 
     function connect() {
       ws = new WebSocket(PRICES_WS_URL);
-      ws.onopen = () => { attempts = 0; setConnected(true); };
+      ws.onopen = () => { attempts = 0; setConnected(true); setOpened(true); };
       ws.onclose = () => {
         setConnected(false);
         // 1 s, 2 s, 4 s… up to 30 s, with jitter: a prices outage must not make every tab reconnect every second.
@@ -75,5 +77,5 @@ export function useLivePrices() {
     [quotes, now],
   );
 
-  return { connected, prices, stale, confBps, quotes, symbols: FEED_SYMBOLS };
+  return { connected, opened, prices, stale, confBps, quotes, symbols: FEED_SYMBOLS };
 }

@@ -9,18 +9,23 @@ import { reduceMotion } from "@/lib/matrixMotion";
 // newest point gliding to each new price, the time window and price scale easing instead of
 // jumping, and a short green/red tint that fades back to the ink.
 const EMPTY = [];
-const NORMAL = [32, 38, 49]; // #202631
-const UP = [24, 150, 104]; // green, close to the candles' #12a172
-const DOWN = [214, 66, 88]; // red, close to the candles' #e5485f
+
+const UP = [22, 179, 125]; // green, the candles' #16b37d
+const DOWN = [236, 74, 98]; // red, the candles' #ec4a62
+const INK = { dark: [238, 242, 248], light: [23, 25, 35] }; // the line itself: white on dark, black on light
 const PAD = { top: 92, right: 12, bottom: 28, left: 0 };
 const WINDOW_MS = 60_000; // only the last minute is shown
 const MIN_SPAN_MS = 5_000; // right after load, don't stretch a couple of ticks across the chart
 const HEADROOM = 0.08; // empty space after "now", like papertrade
-const GLIDE_MS = 520; // newest point easing to a new price
-const TINT_MS = 900; // green/red tint fading back to the ink
+const GLIDE_MS = 750; // newest point easing to a new price
+const TINT_MS = 1_300; // green/red flash fading back to the ink
 const SCALE_EASE_MS = 260; // price scale easing toward its target range
 
 const easeOut = (t) => 1 - Math.pow(1 - Math.min(Math.max(t, 0), 1), 3);
+const easeInOut = (t) => {
+  const x = Math.min(Math.max(t, 0), 1);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
 const rgb = (c, a = 1) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 // One fixed precision per market so axis labels line up (768.954 and 768.848, never 768.9537 next to 768.848).
@@ -41,9 +46,14 @@ function windowed(ticks, now) {
 
 function priceRange(prices, lines) {
   const last = prices.at(-1);
-  const nearby = lines.map((l) => l.price).filter((p) => Math.abs(p / last - 1) < 0.05);
-  let lo = Math.min(...prices, ...nearby);
-  let hi = Math.max(...prices, ...nearby);
+  // A line joins the scale only when it is close to what the price is doing (3× the minute's move, at least 0.2%):
+  // a far one (a low-leverage liquidation) would flatten the price into a line. Far lines get a chip at the edge.
+  const pLo = Math.min(...prices);
+  const pHi = Math.max(...prices);
+  const reach = Math.max((pHi - pLo) * 3, last * 0.002);
+  const nearby = lines.map((l) => l.price).filter((p) => p >= pLo - reach && p <= pHi + reach);
+  let lo = Math.min(pLo, ...nearby);
+  let hi = Math.max(pHi, ...nearby);
   // Tight floor (~$1.6 on BTC) so second-to-second moves are visible, like papertrade.
   const minRange = last * 0.00002;
   if (hi - lo < minRange) {
@@ -56,6 +66,27 @@ function priceRange(prices, lines) {
 }
 
 // Monotone cubic (Fritsch–Carlson): smooth, but never overshoots the real prices.
+/** One averaged point per `px` pixels of x, keeping the first and last points exact. */
+function smoothPoints(points, px) {
+  if (points.length < 3) return points;
+  const out = [points[0]];
+  let sx = 0, sy = 0, n = 0, bucket = Math.floor(points[1].x / px);
+  for (let i = 1; i < points.length - 1; i++) {
+    const b = Math.floor(points[i].x / px);
+    if (b !== bucket && n) {
+      out.push({ x: sx / n, y: sy / n });
+      sx = sy = n = 0;
+      bucket = b;
+    }
+    sx += points[i].x;
+    sy += points[i].y;
+    n++;
+  }
+  if (n) out.push({ x: sx / n, y: sy / n });
+  out.push(points.at(-1));
+  return out;
+}
+
 function monotonePath(points) {
   const path = new Path2D();
   const n = points.length;
@@ -104,7 +135,6 @@ function monotonePath(points) {
 
 function drawFrame(canvas, size, state, frameTime, reduced, clock = Date.now()) {
   const { theme } = state;
-  const normal = theme === "dark" ? [193, 213, 239] : NORMAL;
   const { width, height, dpr } = size;
   if (!canvas || width === 0) return;
   const { ticks: allTicks, riskLines: lines, status: feed, hover } = state;
@@ -138,7 +168,7 @@ function drawFrame(canvas, size, state, frameTime, reduced, clock = Date.now()) 
   }
 
   // Newest price glides toward its target.
-  const glide = reduced ? 1 : easeOut((frameTime - a.glideStart) / GLIDE_MS);
+  const glide = reduced ? 1 : easeInOut((frameTime - a.glideStart) / GLIDE_MS);
   a.price = a.from + (a.to - a.from) * glide;
 
   // Time window slides continuously with the clock.
@@ -175,8 +205,11 @@ function drawFrame(canvas, size, state, frameTime, reduced, clock = Date.now()) 
   const hi = a.hi;
   const y = (p) => PAD.top + (1 - (p - lo) / (hi - lo)) * plotH;
 
+  // The ink (white / black) with a short green or red flash on each move.
+  const ink = theme === "dark" ? INK.dark : INK.light;
   const tintT = a.tint && !reduced ? easeOut((frameTime - a.tintStart) / TINT_MS) : 1;
-  const color = a.tint ? mix(a.tint, normal, tintT) : normal;
+  const color = a.tint ? mix(a.tint, ink, tintT) : ink;
+  const flash = a.tint && !reduced ? 1 - tintT : 0; // 1 right after a move, 0 once settled
 
   // One continuous grid, with prices inset at its right edge.
   ctx.textAlign = "right";
@@ -211,7 +244,9 @@ function drawFrame(canvas, size, state, frameTime, reduced, clock = Date.now()) 
 
   // Area and smooth line, clipped so the entry point off the left edge stays hidden.
   const points = series.map((t) => ({ x: x(t.time), y: y(t.price) }));
-  const line = monotonePath(points);
+  // Ticks repeat a price and then jump, which draws as stairs: average them per few pixels for a smooth line
+  // (the latest point stays exact).
+  const line = monotonePath(smoothPoints(points, 5));
   ctx.save();
   ctx.beginPath();
   ctx.rect(PAD.left, 0, plotW, height);
@@ -221,15 +256,19 @@ function drawFrame(canvas, size, state, frameTime, reduced, clock = Date.now()) 
   area.lineTo(points[0].x, height - PAD.bottom);
   area.closePath();
   const gradient = ctx.createLinearGradient(0, PAD.top, 0, height - PAD.bottom);
-  gradient.addColorStop(0, rgb(color, 0.045));
+  gradient.addColorStop(0, rgb(color, (theme === "dark" ? 0.1 : 0.07) + flash * 0.1));
   gradient.addColorStop(1, rgb(color, 0));
   ctx.fillStyle = gradient;
   ctx.fill(area);
   ctx.strokeStyle = rgb(color);
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.75;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
+  // A soft glow that blooms with the flash.
+  ctx.shadowColor = rgb(color, 0.25 + flash * 0.45);
+  ctx.shadowBlur = 6 + flash * 10;
   ctx.stroke(line);
+  ctx.shadowBlur = 0;
   ctx.lineWidth = 1;
   ctx.restore();
 
@@ -247,6 +286,23 @@ function drawFrame(canvas, size, state, frameTime, reduced, clock = Date.now()) 
   ctx.font = "600 11px Inter, ui-sans-serif, system-ui, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
+  // Lines off the scale: a chip at the top or bottom edge with an arrow and the price, no line.
+  const edge = { up: PAD.top + 10, down: height - PAD.bottom - 10 };
+  for (const risk of lines.filter((r) => r.price > hi || r.price < lo)) {
+    const up = risk.price > hi;
+    const text = `${up ? "↑" : "↓"} ${risk.label} ${fmtPrice(risk.price)}`;
+    const w = ctx.measureText(text).width + 16;
+    const cy = up ? edge.up : edge.down;
+    edge[up ? "up" : "down"] += up ? 22 : -22;
+    ctx.fillStyle = theme === "dark" ? "rgba(12,12,13,0.92)" : "rgba(242,242,239,0.95)";
+    ctx.beginPath();
+    ctx.roundRect(PAD.left + 8, cy - 9, w, 18, 9);
+    ctx.fill();
+    ctx.strokeStyle = risk.color;
+    ctx.stroke();
+    ctx.fillStyle = risk.color;
+    ctx.fillText(text, PAD.left + 16, cy);
+  }
   for (const { risk, ry, ly } of placed) {
     ctx.strokeStyle = risk.color;
     ctx.globalAlpha = 0.85;
@@ -293,10 +349,18 @@ function drawFrame(canvas, size, state, frameTime, reduced, clock = Date.now()) 
   ctx.font = "bold 12px 'Geist Mono', monospace";
   ctx.fillText(fmtPrice(a.to), width - 17, end.y);
   ctx.font = "12px 'Geist Mono', monospace";
-  const breathe = 0;
-  ctx.fillStyle = rgb(color, 0.18 + breathe * 0.14);
+  // A ripple from the end dot on each move.
+  if (flash > 0) {
+    ctx.strokeStyle = rgb(color, flash * 0.6);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, 4 + (1 - flash) * 16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+  ctx.fillStyle = rgb(color, 0.18);
   ctx.beginPath();
-  ctx.arc(end.x, end.y, 7 + breathe * 3, 0, Math.PI * 2);
+  ctx.arc(end.x, end.y, 7, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = rgb(color);
   ctx.beginPath();
