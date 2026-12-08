@@ -5,7 +5,7 @@ import { useContext, useId, useState, useRef, useEffect } from "react";
 import BotRevealWatcher from "./BotReveal";
 import { PointsBurst, PointsChip } from "./Points";
 import { InviteAccept, InviteButton, InviteSheet } from "./Referrals";
-import Onboarding, { restartTour } from "./Onboarding";
+import Onboarding, { restartTour, tourAfterSignIn } from "./Onboarding";
 import BonusWatcher from "./BonusWatcher";
 import { LiquidationBoostChip, LiquidationPoolLine } from "./LiquidationPool";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -672,6 +672,7 @@ function Modal({ value, close }) {
   const signedInWith = async (getSession) => {
     await account.connect(await getSession());
     notify("Signed in. Your TradrBot wallet is ready.");
+    tourAfterSignIn();
   };
   const sendCode = async (e) => {
     e?.preventDefault();
@@ -726,6 +727,7 @@ function Modal({ value, close }) {
       const connected = await connectWallet(wallet);
       await account.connect(connected);
       notify(`Wallet connected to ${NETWORK_NAME}.`);
+      tourAfterSignIn();
       close();
       // Came through a call's link: one free signature records it (declined: asked again next time).
       if (pendingCall() && (await acceptCall(connected)) === "attributed") notify("Thanks! Your link is saved.");

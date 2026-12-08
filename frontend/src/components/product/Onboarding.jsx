@@ -49,6 +49,19 @@ const seenHere = () => {
 const write = (v) => set(keyOf(), v);
 
 /** Starts the tour again from anywhere (the menu, the points page). */
+/**
+ * Someone just signed in (email or wallet): a tour skipped earlier in this tab, while still a visitor, must not stop
+ * the new account's own tour. It still opens only if this wallet never saw it and has not deposited yet.
+ */
+export function tourAfterSignIn() {
+  try {
+    sessionStorage.removeItem(SKIPPED);
+  } catch {
+    /* optional */
+  }
+  dispatchEvent(new Event("tb:tour"));
+}
+
 export function restartTour() {
   set(RESTART, "1");
   dispatchEvent(new Event("tb:tour"));
