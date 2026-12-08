@@ -1,7 +1,7 @@
 /**
  * Test faucet (never on mainnet): POST /faucet { address } mints test USDG to the wallet's ATA. Needs FAUCET_KEYPAIR,
  * the mint authority of FAUCET_MINT (a Token-2022 test mint whose address is the program's collateral mint on that
- * cluster). Its own wallet, so it never competes with the relayer. One claim per wallet and per IP every cooldown.
+ * cluster). Its own wallet, so it never competes with the relayer. One claim per wallet, and a few per IP, every cooldown.
  */
 import { isAddress, type Address } from "@solana/kit";
 import { findAssociatedTokenPda, getCreateAssociatedTokenIdempotentInstruction, getMintToCheckedInstruction, TOKEN_2022_PROGRAM_ADDRESS } from "@solana-program/token-2022";
@@ -26,17 +26,28 @@ export async function createFaucet(conn: Connection, collateralMint: Address) {
   const send = createSender(conn, signer);
   const amount = BigInt(envNumber("FAUCET_USDG", 1000)) * 1_000_000n;
   const cooldownMs = envNumber("FAUCET_COOLDOWN_HOURS", 24) * 3_600_000;
+  const perIp = envNumber("FAUCET_CLAIMS_PER_IP", 5);
   const last = new Map<string, number>();
+  const byIp = new Map<string, number[]>();
   let queue: Promise<unknown> = Promise.resolve();
 
   return async function claim(raw: unknown, ip: string) {
     if (typeof raw !== "string" || !isAddress(raw)) throw new FaucetError(400, "BadRequest", "invalid address");
     const owner = raw as Address;
     const now = Date.now();
-    // Local requests all share one IP: there, only per wallet.
-    const keys = /^(127\.|::1$|::ffff:127\.)/.test(ip) ? [owner] : [owner, `ip:${ip}`];
-    if (keys.some((k) => now - (last.get(k) ?? 0) < cooldownMs)) throw new FaucetError(429, "RateLimited", "already claimed, try again later");
-    for (const k of keys) last.set(k, now);
+    // One claim per wallet per cooldown; an IP gets a few (one person testing two wallets, people on the same Wi-Fi),
+    // so a script can't drain it. Local requests all share one IP: there, only per wallet.
+    if (now - (last.get(owner) ?? 0) < cooldownMs) throw new FaucetError(429, "RateLimited", "already claimed, try again later");
+    const local = /^(127\.|::1$|::ffff:127\.)/.test(ip);
+    const ipKey = `ip:${ip}`;
+    const recent = local ? [] : (byIp.get(ipKey) ?? []).filter((t) => now - t < cooldownMs);
+    if (recent.length >= perIp) throw new FaucetError(429, "RateLimited", "already claimed, try again later");
+    last.set(owner, now);
+    if (!local) byIp.set(ipKey, [...recent, now]);
+    const undo = () => {
+      last.delete(owner);
+      if (!local) byIp.set(ipKey, recent);
+    };
     const [ata] = await findAssociatedTokenPda({ owner, mint: collateralMint, tokenProgram: TOKEN_2022_PROGRAM_ADDRESS });
     const job = queue.then(() =>
       send([
@@ -49,7 +60,7 @@ export async function createFaucet(conn: Connection, collateralMint: Address) {
       const signature = await job;
       return { signature, amount: (amount / 1_000_000n).toString() };
     } catch (e) {
-      for (const k of keys) last.delete(k);
+      undo();
       throw e;
     }
   };
