@@ -666,11 +666,16 @@ function Modal({ value, close }) {
     setError("");
     setBusy(true);
     setConnecting("email");
+    // Privy's own login window is not in the top layer: while this modal <dialog> is open it sits underneath and the
+    // page around the dialog is inert, so the code field could not be typed in. Step aside until Privy is done.
+    const sheet = ref.current;
+    sheet?.close();
     try {
       await account.connect(await loginWithEmail({ marketing: news }));
       notify("Signed in. Your TradrBot wallet is ready.");
       close();
     } catch (reason) {
+      if (sheet?.isConnected && !sheet.open) sheet.showModal();
       if (reason?.code !== 4001) setError(reason?.message || "Could not sign in. Try again.");
     } finally {
       setBusy(false);
