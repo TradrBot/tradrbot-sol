@@ -10,6 +10,8 @@ export const PRIVY_APP_ID = import.meta.env?.VITE_PRIVY_APP_ID ?? "";
 // The mailing list is the Robinhood app's API, shared by both apps. Not set: nothing is saved.
 const SIGNUP_URL = import.meta.env?.VITE_SIGNUP_URL ?? "";
 const KIND_KEY = "tb.wallet.kind";
+// Google / X leave the page for the provider and come back with privy_oauth_* in the URL: what to finish on return.
+const OAUTH_KEY = "tb.oauth.pending";
 
 let mounted = null;
 
@@ -51,6 +53,9 @@ function mount() {
           p?.reject(new Error(error === "invalid_credentials" ? "That code is not right. Check it and try again." : `Could not sign in (${error}). Try again.`));
         },
       });
+      // Google / X straight to the provider (no Privy modal). Mounted on every page load too: it is what completes
+      // the login when the provider sends the person back here.
+      const oauthFlow = privy.useLoginWithOAuth({ onError: (error) => console.warn("[privy] oauth", error) });
       const { createWallet } = privySolana.useCreateWallet();
       const embedded = wallets.find((w) => w.standardWallet.isPrivyWallet);
       const live = useRef({});
@@ -77,6 +82,9 @@ function mount() {
               else reject(new Error("Your wallet is not ready yet. Try again."));
             } else login({ loginMethods: methods });
           }),
+          startOAuth: (provider) => oauthFlow.initOAuth({ provider }),
+          createWallet: () => live.current.createWallet(),
+          handle: () => (live.current.embedded ? handle(live.current.embedded) : null),
           sendCode: (email) => emailFlow.sendCode({ email }),
           // Signed in by code → the user's wallet. Privy usually creates it on login; if it hasn't after a moment,
           // ask for it, and never spin forever.
@@ -141,9 +149,46 @@ export async function loginWithEmail({ marketing }) {
   return signedIn(await (await (await mount()).get()).login(), marketing);
 }
 
-/** Google or X ("twitter" for Privy) through Privy's window (the app's own sheet must be closed first). */
+/**
+ * Google or X ("twitter" for Privy): goes straight to the provider's page, which sends the person back here, where
+ * finishOAuth completes the sign-in. Resolves only if the page did not leave (it normally does).
+ */
 export async function loginWithSocial(method, { marketing }) {
-  return signedIn(await (await (await mount()).get()).login([method]), marketing);
+  try { sessionStorage.setItem(OAUTH_KEY, JSON.stringify({ marketing: !!marketing })); } catch { /* optional */ }
+  try {
+    await (await (await mount()).get()).startOAuth(method);
+  } catch (e) {
+    try { sessionStorage.removeItem(OAUTH_KEY); } catch { /* optional */ }
+    throw e;
+  }
+  return new Promise(() => {}); // the page is on its way to Google / X
+}
+
+/** True on the page load that comes back from Google / X. */
+export const returningFromOAuth = () => typeof location !== "undefined" && /[?&]privy_oauth_(code|state)=/.test(location.search);
+
+/**
+ * Back from Google / X: Privy completes the login from the URL; this waits for the person's wallet and returns the
+ * app's wallet handle, signed in like the email login. Null if it did not complete (cancelled, expired).
+ */
+export async function finishOAuth() {
+  if (!PRIVY_APP_ID || !returningFromOAuth()) return null;
+  let marketing = false;
+  try { marketing = !!JSON.parse(sessionStorage.getItem(OAUTH_KEY) ?? "{}").marketing; sessionStorage.removeItem(OAUTH_KEY); } catch { /* optional */ }
+  let s = await (await mount()).get();
+  for (let i = 0; i < 150 && !(s.authenticated && s.embedded); i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    s = await (await mount()).get();
+    if (i === 25 && s.authenticated && !s.embedded) await s.createWallet().catch(() => {}); // 5 s signed in, no wallet yet
+  }
+  // Leave a clean URL (a reload must not try the same one-time code again).
+  try {
+    const url = new URL(location.href);
+    for (const k of [...url.searchParams.keys()]) if (k.startsWith("privy_oauth_")) url.searchParams.delete(k);
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+  } catch { /* optional */ }
+  const wallet = s.authenticated && s.embedded ? s.handle() : null;
+  return wallet ? signedIn(wallet, marketing) : null;
 }
 
 /** Step 1 of an email sign-in typed in the app: Privy emails a 6-digit code. */

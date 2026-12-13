@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchProfile } from "@/lib/tradrbotApi";
 import { forgetWallet, restoreWallet } from "@/lib/wallets";
-import { logoutEmail, restoreEmailWallet, signedInWithEmail } from "@/lib/emailLogin";
+import { finishOAuth, logoutEmail, restoreEmailWallet, returningFromOAuth, signedInWithEmail } from "@/lib/emailLogin";
 import { useMarketData } from "@/hooks/useMarketData";
 import { useBackendAccount } from "@/hooks/useBackendAccount";
 import { useLivePrices } from "@/hooks/useLivePrices";
@@ -121,6 +121,17 @@ export function TradingSessionProvider({ children }) {
   useEffect(() => {
     if (!configReady || restoring.current || backend.connected) return;
     restoring.current = true;
+    // Back from Google / X: finish that sign-in (the app's sheets were left behind with the page).
+    if (returningFromOAuth()) {
+      finishOAuth()
+        .then(async (wallet) => {
+          if (!wallet) return dispatchEvent(new CustomEvent("tb:notice", { detail: "Sign-in did not complete. Try again." }));
+          await backend.account.connect(wallet);
+          dispatchEvent(new CustomEvent("tb:signed-in"));
+        })
+        .catch(() => dispatchEvent(new CustomEvent("tb:notice", { detail: "Sign-in did not complete. Try again." })));
+      return;
+    }
     (signedInWithEmail() ? restoreEmailWallet() : restoreWallet())
       .then((wallet) => wallet && backend.account.connect(wallet))
       .catch(() => {});

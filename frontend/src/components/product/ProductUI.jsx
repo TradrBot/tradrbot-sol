@@ -72,6 +72,14 @@ export function ProductUIProvider({ children }) {
   const { account } = useTradingSession();
   const [language, setLanguage] = useState("en");
   const features = useFeatures(); // launch switches: referrals, NFTs, agents
+  // Notices from outside React, and the return from Google / X signed in (same welcome as the other sign-ins).
+  useEffect(() => {
+    const onNotice = (e) => setNotice(String(e.detail ?? ""));
+    const onSignedIn = () => { setNotice("Signed in. Your TradrBot wallet is ready."); tourAfterSignIn(); };
+    addEventListener("tb:notice", onNotice);
+    addEventListener("tb:signed-in", onSignedIn);
+    return () => { removeEventListener("tb:notice", onNotice); removeEventListener("tb:signed-in", onSignedIn); };
+  }, []);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 4200);
