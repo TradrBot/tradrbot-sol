@@ -26,7 +26,7 @@ const SIGN_MESSAGE = "solana:signMessage";
 const isSolanaWallet = (wallet) =>
   [CONNECT, SIGN_TRANSACTION, SIGN_MESSAGE].every((feature) => feature in wallet.features) && wallet.chains.some((chain) => chain.startsWith("solana:"));
 
-// Privy's email wallet signs in through "Email or Google", not from this list.
+// Privy's email wallet signs in through "Email, Google or X", not from this list.
 // MetaMask signs Solana transactions on whatever network the user picked in MetaMask (it ignores the chain we ask
 // for, and Solana wallets have no "switch network" request), so off Mainnet it is left out of the list.
 const unsupported = (wallet) => CLUSTER !== "mainnet-beta" && /metamask/i.test(wallet.name);

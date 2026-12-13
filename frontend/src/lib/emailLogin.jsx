@@ -1,6 +1,6 @@
 // Email / Google login (Privy): the user gets a Solana wallet of their own (non-custodial, exportable) without
 // installing anything. Privy's wallet is a Wallet Standard wallet, so it goes through the same `session()` as
-// Phantom: the relayer pays the fees, the wallet only signs. Loaded on the first "Email or Google". Off without
+// Phantom: the relayer pays the fees, the wallet only signs. Loaded on the first "Email, Google or X". Off without
 // VITE_PRIVY_APP_ID.
 import { PUBLIC_RPC_URL } from "./backend.js";
 import { sendPrivyIdentity } from "./calls.js";
@@ -68,7 +68,7 @@ function mount() {
         current = {
           authenticated,
           embedded,
-          login: (methods = ["email", "google"]) => new Promise((resolve, reject) => {
+          login: (methods = ["email", "google", "twitter"]) => new Promise((resolve, reject) => {
             pending.current = { resolve, reject };
             if (authenticated && embedded) {
               pending.current = null;
@@ -115,7 +115,7 @@ function mount() {
       h(privy.PrivyProvider, {
         appId: PRIVY_APP_ID,
         config: {
-          loginMethods: ["email", "google"],
+          loginMethods: ["email", "google", "twitter"],
           appearance: { theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light", accentColor: "#5b82c4", logo: `${window.location.origin}/brand/tradrbot-128.png`, landingHeader: "Sign in to TradrBot", walletChainType: "solana-only" },
           // No Privy pop-ups for signing: they would open behind the app's own dialogs (the app shows what is signed).
           embeddedWallets: { ethereum: { createOnLogin: "off" }, solana: { createOnLogin: "all-users" }, showWalletUIs: false },
@@ -141,9 +141,9 @@ export async function loginWithEmail({ marketing }) {
   return signedIn(await (await (await mount()).get()).login(), marketing);
 }
 
-/** Google through Privy's window (the app's own sheet must be closed first). */
-export async function loginWithGoogle({ marketing }) {
-  return signedIn(await (await (await mount()).get()).login(["google"]), marketing);
+/** Google or X ("twitter" for Privy) through Privy's window (the app's own sheet must be closed first). */
+export async function loginWithSocial(method, { marketing }) {
+  return signedIn(await (await (await mount()).get()).login([method]), marketing);
 }
 
 /** Step 1 of an email sign-in typed in the app: Privy emails a 6-digit code. */

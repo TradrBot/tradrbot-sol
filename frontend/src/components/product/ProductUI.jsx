@@ -41,7 +41,7 @@ import { ThemeToggle } from '@/components/dream/ThemeProvider';
 import SoundToggle from './SoundToggle';
 import { claimUsername, fetchPoints, fetchProfile, fetchProfileByUsername } from "@/lib/tradrbotApi";
 import { connectWallet, watchWallets } from "@/lib/wallets";
-import { loginWithEmailCode, loginWithGoogle, PRIVY_APP_ID, sendEmailCode } from "@/lib/emailLogin";
+import { loginWithEmailCode, loginWithSocial, PRIVY_APP_ID, sendEmailCode } from "@/lib/emailLogin";
 import { acceptCall, pendingCall } from "@/lib/calls";
 import { API_URL, CLUSTER, NETWORK_NAME, TESTNET, claimTestUsdg } from "@/lib/backend";
 // Wallet and social in-app browsers: no file downloads there.
@@ -709,14 +709,14 @@ function Modal({ value, close }) {
       setConnecting(null);
     }
   };
-  // Google opens Privy's own window: close this sheet first, or it would sit on top of it.
-  const connectGoogle = async () => {
+  // Google and X open Privy's own window: close this sheet first, or it would sit on top of it.
+  const connectSocial = async (method, name) => {
     setError("");
     close();
     try {
-      await signedInWith(() => loginWithGoogle({ marketing: news }));
+      await signedInWith(() => loginWithSocial(method, { marketing: news }));
     } catch (reason) {
-      if (reason?.code !== 4001) notify(signInError(reason, "Could not sign in with Google. Try again."));
+      if (reason?.code !== 4001) notify(signInError(reason, `Could not sign in with ${name}. Try again.`));
     }
   };
   const connectTo = async (wallet) => {
@@ -983,7 +983,7 @@ function Modal({ value, close }) {
             {!emailStep ? (
               <button type="button" className="tb-connect-primary" onClick={() => { setError(""); setEmailStep("email"); }} disabled={busy}>
                 <span className="pm-wallet-fallback"><Mail size={16}/></span>
-                <strong>Email or Google</strong>
+                <strong>Email, Google or X</strong>
                 <ChevronRight size={16} className="pm-wallet-go" />
               </button>
             ) : (
@@ -1009,9 +1009,13 @@ function Modal({ value, close }) {
                 )}
                 {emailStep === "email" && <>
                   <div className="tb-connect-or"><span>or</span></div>
-                  <button type="button" className="tb-connect-google" onClick={connectGoogle} disabled={busy}>
+                  <button type="button" className="tb-connect-google" onClick={() => connectSocial("google", "Google")} disabled={busy}>
                     <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3 0 5.8 1.1 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
                     Continue with Google
+                  </button>
+                  <button type="button" className="tb-connect-google" onClick={() => connectSocial("twitter", "X")} disabled={busy}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M18.9 1.2h3.7l-8 9.2L24 22.8h-7.4l-5.8-7.6-6.6 7.6H.5l8.6-9.8L0 1.2h7.6l5.2 6.9 6.1-6.9zm-1.3 19.4h2L6.5 3.2H4.3l13.3 17.4z"/></svg>
+                    Continue with X
                   </button>
                 </>}
                 {error && <p className="tb-connect-error" role="alert">{error}</p>}
