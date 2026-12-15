@@ -25,7 +25,7 @@ export type Chain = "solana" | "evm";
 export type WalletRef = { chain: Chain; address: string };
 export type Proof = { proof: "signature" | "import" | "privy"; message?: string; signature?: string };
 export type Tier = "founding" | "caller" | "partner";
-export type CallPartner = { code: string; name: string; shareBps: number; payoutChain: Chain | null; payoutAddress: string | null; active: boolean; notes: string; tier?: Tier };
+export type CallPartner = { code: string; name: string; shareBps: number; payoutChain: Chain | null; payoutAddress: string | null; active: boolean; notes: string; tier?: Tier; parent?: string | null };
 
 /**
  * What each tier of caller earns from the people they bring (Season 1), in bps:
@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS identity.call (
   notes TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE identity.call ADD COLUMN IF NOT EXISTS tier TEXT NOT NULL DEFAULT 'caller';
+ALTER TABLE identity.call ADD COLUMN IF NOT EXISTS parent TEXT REFERENCES identity.call (code);
 CREATE TABLE IF NOT EXISTS identity.attribution (
   person_id UUID PRIMARY KEY REFERENCES identity.person (id), call_code TEXT NOT NULL REFERENCES identity.call (code),
   source TEXT NOT NULL CHECK (source IN ('signup', 'import')), app TEXT NOT NULL, chain TEXT NOT NULL, wallet TEXT NOT NULL,
@@ -338,7 +339,7 @@ export async function upsertCall(db: IdentityDb, c: CallPartner, admin: string) 
 
 export async function getCall(db: Query, code: string): Promise<CallPartner | undefined> {
   const r = (await db.query(`SELECT * FROM identity.call WHERE code = $1`, [code])).rows[0];
-  return r && { code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes, tier: r.tier };
+  return r && { code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes, tier: r.tier, parent: r.parent ?? null };
 }
 
 export type Activity = { trades: number; volume: bigint; fees: bigint };
@@ -413,7 +414,7 @@ export async function callsPaying(db: Query, wallets: WalletRef[]): Promise<Call
   const addresses = wallets.map((w) => w.address);
   if (!addresses.length) return [];
   const { rows } = await db.query(`SELECT * FROM identity.call WHERE payout_address = ANY($1) ORDER BY created_at`, [addresses]);
-  return rows.map((r) => ({ code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes, tier: r.tier }));
+  return rows.map((r) => ({ code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes, tier: r.tier, parent: r.parent ?? null }));
 }
 
 /** A wallet proves it is asking for its own data (its linked wallets, its caller dashboard). */
@@ -423,7 +424,7 @@ export const addEmailMessage = (w: WalletRef, issuedAt: number) =>
 /** Every call, newest last. */
 export async function allCalls(db: Query): Promise<CallPartner[]> {
   const { rows } = await db.query(`SELECT * FROM identity.call ORDER BY created_at`);
-  return rows.map((r) => ({ code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes, tier: r.tier }));
+  return rows.map((r) => ({ code: r.code, name: r.name, shareBps: r.share_bps, payoutChain: r.payout_chain, payoutAddress: r.payout_address, active: r.active, notes: r.notes, tier: r.tier, parent: r.parent ?? null }));
 }
 
 /** A caller's level by results: active traders brought. */
